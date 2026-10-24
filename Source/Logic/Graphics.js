@@ -70,6 +70,73 @@ const bcBlockBytes = (kind) => (kind === 'bc1' || kind === 'bc4') ? 8 : 16;
 let bcDec = null, bcHdr = null, bcSlot = 0;
 const BC_SLOTS = 2048, bcFree = new Map(), bcUsed = [];
 let bcStat = { uploads: 0, bytes: 0, copies: 0 };
+// ---- native textures: ASTC copies of block-compressed textures -----------------------------------------------------------------------------------------------------------
+// Source/Textures holds ASTC 4x4 versions of some textures (made offline from the decoded BC data). A texture whose first upload matches an entry (by a hash of its contents) is created as ASTC
+// instead of rgba8, and its uploads are written straight from the pack: no decode, a quarter of the memory. Everything else keeps the compute-shader decode above.
+const HARVEST = globalThis.__SHARD_HARVEST | 0;
+const ASTC_OF = { true: 'astc-4x4-unorm-srgb', false: 'astc-4x4-unorm' };
+let astcIdx = null, astcPacks = [], hvChan = null, keyNum = 0, hashW = null;
+const astcStat = { textures: 0, uploads: 0, missing: 0, bytes: 0, seen: 0 };
+async function astcLoad() {
+	if (!device.features.has('texture-compression-astc')) { logLine('textures: this GPU has no ASTC support, decoding block-compressed textures'); return; }
+	const fi = files.get('textures/index.json');
+	if (!fi) { logLine('textures: no pack'); return; }
+	try {
+		const idx = JSON.parse(await fi.text()), packs = [];
+		for (let i = 0; i < idx.packs; i++) packs.push(new Uint8Array(await files.get('textures/pack' + String(i).padStart(2, '0') + '.bin').arrayBuffer()));
+		astcPacks = packs; astcIdx = idx; Shard.astcStat = astcStat; setInterval(() => logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB'), 20000);
+		logLine('textures: ' + Object.keys(idx.t).length + ' native ASTC textures loaded (' + (packs.reduce((a, b) => a + b.length, 0) / 1048576).toFixed(1) + ' MB)');
+	} catch (e) { logLine('textures: pack not loaded: ' + ((e && e.message) || e)); }
+}
+// hash of the blocks of one upload, row by row (padding between rows is not part of it): two 32-bit lanes, so a collision needs both
+function texKey(kind, w, h, mip, slice, x, y, bpr, dataOff) {
+	const rb = ((w + 3) >> 2) * ((kind === 'bc1' || kind === 'bc4') ? 8 : 16), rows = (h + 3) >> 2;
+	let a = (0x811c9dc5 ^ (w * 65599 + h)) | 0, b = (0x9e3779b9 ^ (mip * 8191 + slice * 31 + x * 7 + y)) | 0;
+	if (!hashW || hashW.buffer !== u8.buffer) hashW = new Uint32Array(u8.buffer, 0, u8.buffer.byteLength >> 2);
+	for (let r = 0; r < rows; r++) {
+		const o = u8.byteOffset + dataOff + r * bpr;
+		if ((o & 3) === 0) { const q = o >> 2; for (let i = 0, n = rb >> 2; i < n; i++) { const v = hashW[q + i]; a = Math.imul(a ^ v, 16777619); b = (Math.imul(b + v, 0x85ebca6b) ^ (b >>> 13)) | 0; } }
+		else for (let i = 0; i < rb; i++) { const v = u8[dataOff + r * bpr + i]; a = Math.imul(a ^ v, 16777619); b = (Math.imul(b + v, 0x85ebca6b) ^ (b >>> 13)) | 0; }
+	}
+	keyNum = b >>> 0;
+	return kind + '-' + w + 'x' + h + '-' + (a >>> 0).toString(16) + '-' + (b >>> 0).toString(16);
+}
+function astcFirst(o, mip, slice, x, y, w, h, bpr, size, dataOff) {
+	o.astc = null;
+	if (o.bc === 'bc4' || o.bc === 'bc5') return;
+	const key = texKey(o.bc, w, h, mip, slice, x, y, bpr, dataOff);
+	if (HARVEST) {
+		if (!hvChan) hvChan = new BroadcastChannel('tex-harvest');
+		const d = o.desc; o.hv = { key, sel: keyNum % HARVEST === 0 };
+		hvChan.postMessage({ t: 'seen', key, kind: o.bc, srgb: !!o.bcSrgb, W: d.size.width, H: d.size.height, mips: d.mipLevelCount, layers: d.size.depthOrArrayLayers, sel: o.hv.sel });
+	}
+	const e = astcIdx && astcIdx.t[key], d = o.desc;
+	if (++astcStat.seen % 250 === 0) logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB');
+	if (e) astcStat.matched = (astcStat.matched || 0) + 1;
+	if (astcStat.seen < 40 || e) logLine('textures: first upload ' + key + (e ? ' MATCH' : ''));
+	if (!e || e.W !== d.size.width || e.H !== d.size.height || e.mips !== d.mipLevelCount || e.layers !== d.size.depthOrArrayLayers || e.srgb !== !!o.bcSrgb) return;
+	endPass();
+	const nd = Object.assign({}, d, { format: ASTC_OF[!!o.bcSrgb], usage: d.usage & ~GPUTextureUsage.STORAGE_BINDING, viewFormats: [ASTC_OF[!o.bcSrgb]] });
+	let nt; try { nt = device.createTexture(nd); } catch (err) { logOnce('astcfail', 'textures: ASTC texture failed: ' + err.message); return; }
+	o.tex.destroy(); texBytesAlive += textureBytes(nd) - o.bytes; o.bytes = textureBytes(nd);
+	o.tex = nt; o.desc = nd; o.format = nd.format; o.views = new Map(); o.bcViews = null;
+	o.astc = new Map(e.u.map((u) => [u[0] + ',' + u[1] + ',' + u[2] + ',' + u[3] + ',' + u[4] + ',' + u[5], u]));
+	astcStat.textures++;
+	if (astcStat.textures === 1 || astcStat.textures % 25 === 0) logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB');
+}
+function astcUpload(o, mip, slice, x, y, w, h) {
+	const u = o.astc.get(mip + ',' + slice + ',' + x + ',' + y + ',' + w + ',' + h);
+	if (!u) { if (!astcStat.missing++) logLine('textures: an upload is missing from the pack (' + mip + ',' + slice + ',' + x + ',' + y + ',' + w + ',' + h + ')'); return; }
+	const bx = (w + 3) >> 2, by = (h + 3) >> 2;
+	device.queue.writeTexture({ texture: o.tex, mipLevel: mip, origin: { x, y, z: slice } }, astcPacks[u[6]], { offset: u[7], bytesPerRow: bx * 16, rowsPerImage: by }, { width: bx * 4, height: by * 4, depthOrArrayLayers: 1 });
+	astcStat.uploads++; astcStat.bytes += u[8];
+}
+// harvest builds only (Mac, no ASTC): the blocks of every upload of a sampled texture, tightly packed, for the offline converter
+function harvestUpload(o, mip, slice, x, y, w, h, bpr, hvOff) {
+	const rb = ((w + 3) >> 2) * ((o.bc === 'bc1') ? 8 : 16), rows = (h + 3) >> 2, out = new Uint8Array(rb * rows);
+	for (let r = 0; r < rows; r++) out.set(u8.subarray(hvOff + r * bpr, hvOff + r * bpr + rb), r * rb);
+	hvChan.postMessage({ t: 'up', key: o.hv.key, kind: o.bc, srgb: !!o.bcSrgb, mip, slice, x, y, w, h, data: out }, [out.buffer]);
+}
 function bcInit() {
 	if (bcDec) return;
 	bcDec = shardBCDecoder(device);
@@ -96,6 +163,9 @@ function bcView(o, mip, layer) {
 }
 function bcUpload(o, mip, slice, x, y, w, h, bpr, size, dataOff) {
 	if (o.desc.dimension === '3d' || o.bc === 'bc6h') { logOnce('bcskip' + o.bc + o.desc.dimension, 'BC upload skipped: ' + o.bc + ' ' + o.desc.dimension); return; }
+	if (o.astc === undefined && (astcIdx || HARVEST)) astcFirst(o, mip, slice, x, y, w, h, bpr, size, dataOff);
+	if (o.astc) { astcUpload(o, mip, slice, x, y, w, h); return; }
+	if (o.hv && o.hv.sel) harvestUpload(o, mip, slice, x, y, w, h, bpr, dataOff);
 	bcInit();
 	const bx = (w + 3) >> 2, by = (h + 3) >> 2;
 	const off = bcHeader([bx, by, w, h, bpr >> 2, x, y, 8]);
@@ -622,7 +692,7 @@ async function initDevice(msg) {
 	if (!gpu) throw new Error('no WebGPU');
 	adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
 	if (!adapter) throw new Error('no WebGPU adapter');
-	const want = ['texture-compression-bc', 'texture-compression-bc-sliced-3d', 'depth32float-stencil8', 'float32-filterable', 'indirect-first-instance', 'rg11b10ufloat-renderable', 'bgra8unorm-storage', 'depth-clip-control', 'clip-distances', 'texture-formats-tier1', 'dual-source-blending'];
+	const want = ['texture-compression-bc', 'texture-compression-astc', 'texture-compression-bc-sliced-3d', 'depth32float-stencil8', 'float32-filterable', 'indirect-first-instance', 'rg11b10ufloat-renderable', 'bgra8unorm-storage', 'depth-clip-control', 'clip-distances', 'texture-formats-tier1', 'dual-source-blending'];
 	const requiredFeatures = want.filter((f) => adapter.features.has(f) && !(globalThis.__SHARD_NOBC && f.startsWith('texture-compression-bc')));
 	Shard.noBC = !requiredFeatures.includes('texture-compression-bc');
 	const limits = {};
@@ -636,6 +706,7 @@ async function initDevice(msg) {
 	// ?limits=name:value,... (browser): the same, lowered to a weaker device's limits (never below the WebGPU defaults)
 	if (!isNode) for (const kv of (new URLSearchParams(self.location.search).get('limits') || '').split(',').filter(Boolean)) { const [k, v] = kv.split(':'); limits[k] = +v; }
 	device = await adapter.requestDevice({ requiredFeatures, requiredLimits: limits });
+	await astcLoad();
 	device.addEventListener('uncapturederror', (ev) => {
 		errorCount++;
 		Atomics.add(i32, ringW + 4, 1);
@@ -1019,7 +1090,7 @@ function srvView(srv, b) {
 	}
 	const f = t.format;
 	if (t.bcSrgb && !srv.fmt) desc.format = 'rgba8unorm-srgb';
-	if (srv.fmt && !isDepth(f)) { const mf = mapFormat(srv.fmt, 0).format; if (mf !== f && (f.includes('srgb') !== mf.includes('srgb'))) desc.format = mf; }
+	if (srv.fmt && !isDepth(f)) { const mf = mapFormat(srv.fmt, 0).format; if (mf !== f && (f.includes('srgb') !== mf.includes('srgb'))) desc.format = t.astc ? (mf.includes('srgb') ? 'astc-4x4-unorm-srgb' : 'astc-4x4-unorm') : mf; }
 	if (isDepth(f) && !proxied) desc.aspect = (srv.fmt === 47 || srv.fmt === 22) ? 'stencil-only' : 'depth-only';
 	try { v = t.tex.createView(desc); } catch (e) { logOnce('srvview' + srv.res, 'SRV view failed: ' + e.message); return null; }
 	v.__proxyTex = t.tex;
@@ -2119,7 +2190,7 @@ function copyRegion(dstId, dstSub, dx, dy, dz, srcId, srcSub, hasBox, l, t, f, r
 	const m = mipSize(s, ss.mip);
 	const w = hasBox ? r - l : m.w, h = hasBox ? b - t : m.h, dep = hasBox ? bk - f : m.d;
 	const three = s.desc.dimension === '3d';
-	if (d.bc && d.bc !== 'bc6h' && !s.bc && !three && d.desc.dimension !== '3d' && texelBytesOf(s.format) === bcBlockBytes(d.bc)) {
+	if (d.bc && !d.astc && d.bc !== 'bc6h' && !s.bc && !three && d.desc.dimension !== '3d' && texelBytesOf(s.format) === bcBlockBytes(d.bc)) {
 		bcCopyFromTexture(s, ss, d, ds, w, h, hasBox, l, t, dx, dy); markColorDirty(d); usedInEncoder.add(s); usedInEncoder.add(d); return;
 	}
 	if (s.format !== d.format && !three && d.desc.dimension !== '3d' && (blockBytes(s.format) !== 0) !== (blockBytes(d.format) !== 0)

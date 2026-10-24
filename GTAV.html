@@ -321,6 +321,7 @@ const RRCR = JSON.parse(await ARRCR('Logic/Index.json'));
 for (const [AARRA, ACRR] of RAAC.entries) {
 if (AARRA.startsWith(RAAC.data)) { const RCAA = AARRA.slice(RAAC.data.length); if (RCAA !== 'manifest.json' && RCAA !== 'bootset.json') ACCA.set('data/' + RCAA, ACRR); }
 else if (AARRA === RAAC.source + 'Engine/Game.wasm') ACCA.set('b/8b0b5899ed/game.wasm', ACRR);
+else if (AARRA.startsWith(RAAC.source + 'Textures/') && (AARRA.endsWith('/Index.json') || (AARRA.includes('/Pack') && AARRA.endsWith('.bin')))) ACCA.set('textures/' + AARRA.slice(RAAC.source.length + 9).toLowerCase(), ACRR);
 else if (AARRA === RAAC.source + 'Logic/Manifest.json') ACCA.set('data/manifest.json', ACRR);
 else if (AARRA === RAAC.source + 'Logic/Prefetch.json') ACCA.set('data/bootset.json', ACRR);
 else if (AARRA.startsWith(RAAC.source + 'Shaders/') && RRCR.shaders[AARRA.slice(RAAC.source.length + 'Shaders/'.length)]) ACCA.set('b/8b0b5899ed/shaders/' + RRCR.shaders[AARRA.slice(RAAC.source.length + 'Shaders/'.length)], ACRR);

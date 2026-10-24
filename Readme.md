@@ -22,5 +22,6 @@ Mouse and keyboard as in the PC game. I/K, J/L and U/O stand in for the numpad's
 - `Source/Engine`: the game program and its glue code
 - `Source/Logic`: the engine and graphics workers, the file list the engine reads
 - `Source/Shaders`: shader packs
+- `Source/Textures`: native ASTC copies of some textures (Metal 1 texture pack), used on GPUs without BC support such as Mali; everything not in the pack is decoded as before
 - `Source/Assets`: title screen art, logo, font, icon
 - `Source/Data`: your game data (not part of this repository)
