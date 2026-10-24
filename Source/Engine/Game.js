@@ -212,7 +212,15 @@ S.dump = () => {
 	return rows.map((c) => (c === S.ctx0 ? 'main' : c.ptr) + (c.name ? '(' + c.name + ')' : '') + (c.waitAddr ? ' wait@' + c.waitAddr.toString(16) + ' ' + ((t - c.waitSince) / 1000).toFixed(1) + 's' : ' RUN')).join(' | ');
 };
 if (self.location && /[?&]shardstats=1/.test(self.location.search) || true) setInterval(() => console.log('[shard] ' + JSON.stringify(S.stats) + ' parked: ' + W.size + ' addrs; ' + S.dump()), 5000);
-S.noteLine = (line) => { const m = /engine thread \d+: (.*)/.exec(line); if (m && S.CUR) { S.CUR.name = m[1]; if (/mixer/i.test(m[1])) { S.CUR.mixer = true; } if (/RenderThread/.test(m[1])) S.CUR.rt = true; } };
+// what the engine last said about memory, streaming and failures, for the page's status line (shown with the backtick key): a stalled game then says why
+const NOISE = /Parser|LookupVar|ConnectCBuffer|doesn't exist|Unlock_Internal|InputType|SetPath|release NULL|player_switch_scene|streaming dev|region|engine waits|Audio|audio|Cannot create file|Settings file|Bink|movie/;
+const TROUBLE = /out of memory|no memory|alloc|FAILED|assert|timed? ?out|stall|stuck|exceed|overflow|corrupt|missing|not found|cannot|can't/i;
+let memLine = '', troubles = [], statusSent = 0;
+const trouble = (t) => { if (troubles.includes(t)) return; troubles.push(t); if (troubles.length > 3) troubles.shift(); S.pushStatus(); };
+S.noteMissing = (path) => trouble('missing file: ' + path);
+S.pushStatus = () => { const t = performance.now(); if (t - statusSent < 2000) return; statusSent = t; postMessage({ status: [memLine].concat(troubles).filter(Boolean).join('\n') }); };
+S.noteLine = (line) => { if (line.startsWith('[wasm] mem:')) { memLine = line.slice(7, 200); S.pushStatus(); } else if (TROUBLE.test(line) && !NOISE.test(line)) trouble(line.slice(0, 150)); return S.noteName(line); };
+S.noteName = (line) => { const m = /engine thread \d+: (.*)/.exec(line); if (m && S.CUR) { S.CUR.name = m[1]; if (/mixer/i.test(m[1])) { S.CUR.mixer = true; } if (/RenderThread/.test(m[1])) S.CUR.rt = true; } };
 // who is the engine waiting for? classify every parked thread's futex address: inside the GPU command ring, inside the io request table, or elsewhere (engine-internal locks/semaphores)
 S.summary = () => {
 	const t = performance.now(); let run = 0, parked = 0, longest = 0, g = 0, io = 0, other = 0;

@@ -789,7 +789,7 @@ S.manifest = async () => new Uint8Array(await S.files.get('data/manifest.json').
 S.localFetch = async (url, init) => {
 	let p = decodeURIComponent(url.slice(6)); const q = p.indexOf('?'); if (q >= 0) p = p.slice(0, q);
 	const f = S.files.get(p);
-	if (!f) return new Response(null, { status: 404 });
+	if (!f) { if (S.noteMissing) S.noteMissing(p); return new Response(null, { status: 404 }); }
 	const h = init && init.headers, range = h && (h.Range || h.range || (typeof h.get === 'function' && h.get('Range')));
 	const m = range && /bytes=(\d+)-(\d*)/.exec(range);
 	if (m) {
