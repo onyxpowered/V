@@ -77,16 +77,19 @@ const HARVEST = globalThis.__SHARD_HARVEST | 0;
 const ASTC_OF = { true: 'astc-4x4-unorm-srgb', false: 'astc-4x4-unorm' };
 let astcIdx = null, astcPacks = [], hvChan = null, keyNum = 0, hashW = null;
 const astcStat = { textures: 0, uploads: 0, missing: 0, bytes: 0, seen: 0 };
+let gfxChan = null, gfxText = '', gfxT = 0;
+const gfxSay = (t, force) => { const n = performance.now(); if (!force && n - gfxT < 1500) return; gfxT = n; gfxText = t; try { (gfxChan || (gfxChan = new BroadcastChannel('game-progress'))).postMessage({ gfx: t }); } catch (e) { /* no channel */ } };
+const gfxReport = (force) => gfxSay('Textures: ' + (Shard.noBC ? 'BC decoded' : 'BC native') + ' | ASTC ' + (astcIdx ? astcStat.textures + ' of ' + Object.keys(astcIdx.t).length + ' pack textures in use, ' + astcStat.uploads + ' uploads, ' + astcStat.missing + ' missing' : 'not in use') + ' | GPU textures ' + (texBytesAlive / 1048576 | 0) + ' MB', force);
 async function astcLoad() {
-	if (!device.features.has('texture-compression-astc')) { logLine('textures: this GPU has no ASTC support, decoding block-compressed textures'); return; }
+	if (!device.features.has('texture-compression-astc')) { logLine('textures: this GPU has no ASTC support, decoding block-compressed textures'); gfxSay('Textures: this GPU does not offer ASTC (' + (Shard.noBC ? 'BC decoded' : 'BC native') + ')', true); return; }
 	const fi = files.get('textures/index.json');
-	if (!fi) { logLine('textures: no pack'); return; }
+	if (!fi) { logLine('textures: no pack'); gfxSay('Textures: ASTC available, no pack found', true); return; }
 	try {
 		const idx = JSON.parse(await fi.text()), packs = [];
 		for (let i = 0; i < idx.packs; i++) packs.push(new Uint8Array(await files.get('textures/pack' + String(i).padStart(2, '0') + '.bin').arrayBuffer()));
 		astcPacks = packs; astcIdx = idx; Shard.astcStat = astcStat; setInterval(() => logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB'), 20000);
-		logLine('textures: ' + Object.keys(idx.t).length + ' native ASTC textures loaded (' + (packs.reduce((a, b) => a + b.length, 0) / 1048576).toFixed(1) + ' MB)');
-	} catch (e) { logLine('textures: pack not loaded: ' + ((e && e.message) || e)); }
+		logLine('textures: ' + Object.keys(idx.t).length + ' native ASTC textures loaded (' + (packs.reduce((a, b) => a + b.length, 0) / 1048576).toFixed(1) + ' MB)'); gfxReport(true);
+	} catch (e) { logLine('textures: pack not loaded: ' + ((e && e.message) || e)); gfxSay('Textures: ASTC pack failed to load (' + ((e && e.message) || e) + ')', true); }
 }
 // hash of the blocks of one upload, row by row (padding between rows is not part of it): two 32-bit lanes, so a collision needs both
 function texKey(kind, w, h, mip, slice, x, y, bpr, dataOff) {
@@ -111,7 +114,7 @@ function astcFirst(o, mip, slice, x, y, w, h, bpr, size, dataOff) {
 		hvChan.postMessage({ t: 'seen', key, kind: o.bc, srgb: !!o.bcSrgb, W: d.size.width, H: d.size.height, mips: d.mipLevelCount, layers: d.size.depthOrArrayLayers, sel: o.hv.sel });
 	}
 	const e = astcIdx && astcIdx.t[key], d = o.desc;
-	if (++astcStat.seen % 250 === 0) logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB');
+	gfxReport(); if (++astcStat.seen % 250 === 0) logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB');
 	if (e) astcStat.matched = (astcStat.matched || 0) + 1;
 	if (astcStat.seen < 40 || e) logLine('textures: first upload ' + key + (e ? ' MATCH' : ''));
 	if (!e || e.W !== d.size.width || e.H !== d.size.height || e.mips !== d.mipLevelCount || e.layers !== d.size.depthOrArrayLayers || e.srgb !== !!o.bcSrgb) return;
@@ -121,7 +124,7 @@ function astcFirst(o, mip, slice, x, y, w, h, bpr, size, dataOff) {
 	o.tex.destroy(); texBytesAlive += textureBytes(nd) - o.bytes; o.bytes = textureBytes(nd);
 	o.tex = nt; o.desc = nd; o.format = nd.format; o.views = new Map(); o.bcViews = null;
 	o.astc = new Map(e.u.map((u) => [u[0] + ',' + u[1] + ',' + u[2] + ',' + u[3] + ',' + u[4] + ',' + u[5], u]));
-	astcStat.textures++;
+	astcStat.textures++; gfxReport();
 	if (astcStat.textures === 1 || astcStat.textures % 25 === 0) logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB');
 }
 function astcUpload(o, mip, slice, x, y, w, h) {
