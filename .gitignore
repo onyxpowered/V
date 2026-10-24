@@ -1,0 +1,3 @@
+Source/Data/*
+!Source/Data/Readme.txt
+.DS_Store

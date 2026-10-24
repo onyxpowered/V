@@ -1,0 +1,24 @@
+{
+ "shaders": {
+  "Index.json": "index.json",
+  "Pack00.bin": "pack0.9dbe8980.bin",
+  "Pack01.bin": "pack1.d3742737.bin",
+  "Pack10.bin": "pack10.6575950e.bin",
+  "Pack11.bin": "pack11.e0073b7d.bin",
+  "Pack12.bin": "pack12.1d6edb08.bin",
+  "Pack13.bin": "pack13.cfffe2fb.bin",
+  "Pack14.bin": "pack14.40a1313e.bin",
+  "Pack15.bin": "pack15.b3b18db2.bin",
+  "Pack16.bin": "pack16.bbdfb437.bin",
+  "Pack17.bin": "pack17.6e3bb314.bin",
+  "Pack02.bin": "pack2.a20536fd.bin",
+  "Pack03.bin": "pack3.f4cea8c6.bin",
+  "Pack04.bin": "pack4.d2ee201a.bin",
+  "Pack05.bin": "pack5.95428237.bin",
+  "Pack06.bin": "pack6.9c7b675b.bin",
+  "Pack07.bin": "pack7.ed73a534.bin",
+  "Pack08.bin": "pack8.b3a27300.bin",
+  "Pack09.bin": "pack9.3396ed27.bin",
+  "Pipelines.json": "pipelines.json"
+ }
+}
