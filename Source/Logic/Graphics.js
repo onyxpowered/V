@@ -75,20 +75,25 @@ let bcStat = { uploads: 0, bytes: 0, copies: 0 };
 // instead of rgba8, and its uploads are written straight from the pack: no decode, a quarter of the memory. Everything else keeps the compute-shader decode above.
 const HARVEST = globalThis.__SHARD_HARVEST | 0;
 const ASTC_OF = { true: 'astc-4x4-unorm-srgb', false: 'astc-4x4-unorm' };
-let astcIdx = null, astcPacks = [], hvChan = null, keyNum = 0, hashW = null;
+let astcIdx = null, astcFiles = [], hvChan = null, keyNum = 0, hashW = null;
 const astcStat = { textures: 0, uploads: 0, missing: 0, bytes: 0, seen: 0 };
+const frameHist = new Uint32Array(256); let frameLast = 0;		// frame times in 1 ms bins (the last bin is 255 ms and over), for the benchmark page
+function frameNote() { const t = performance.now(); if (frameLast) { const d = t - frameLast; frameHist[d >= 255 ? 255 : d | 0]++; } frameLast = t; }
 let gfxChan = null, gfxText = '', gfxT = 0;
-const gfxSay = (t, force) => { const n = performance.now(); if (!force && n - gfxT < 1500) return; gfxT = n; gfxText = t; try { (gfxChan || (gfxChan = new BroadcastChannel('game-progress'))).postMessage({ gfx: t }); } catch (e) { /* no channel */ } };
-const gfxReport = (force) => gfxSay('Textures: ' + (Shard.noBC ? 'BC decoded' : 'BC native') + ' | ASTC ' + (astcIdx ? astcStat.textures + ' of ' + Object.keys(astcIdx.t).length + ' pack textures in use, ' + astcStat.uploads + ' uploads, ' + astcStat.missing + ' missing' : 'not in use') + ' | GPU textures ' + (texBytesAlive / 1048576 | 0) + ' MB', force);
+const gfxSay = (t, force, g) => { const n = performance.now(); if (!force && n - gfxT < 1500) return; gfxT = n; gfxText = t; try { (gfxChan || (gfxChan = new BroadcastChannel('game-progress'))).postMessage({ gfx: t, g }); } catch (e) { /* no channel */ } };
+let gfxSkip = 0, gfxSkipD = 0, gfxSkipP = 0;
+const gfxReport = (force) => (!force && performance.now() - gfxT < 1500) ? 0 : gfxSay('Textures: ' + (Shard.noBC ? 'BC decoded' : 'BC native') + ' | ASTC ' + (!device.features.has('texture-compression-astc') ? 'not offered by this GPU' : astcIdx ? astcStat.textures + ' of ' + Object.keys(astcIdx.t).length + ' pack textures in use, ' + astcStat.uploads + ' uploads, ' + astcStat.missing + ' missing' : 'no pack') + ' | GPU textures ' + (texBytesAlive / 1048576 | 0) + ' MB | skipped draws per frame ' + gfxSkip, force, { h: Array.from(frameHist), skip: gfxSkip, tex: texBytesAlive >> 20, astcN: astcStat.textures, pack: astcIdx ? 1 : 0, astc: device.features.has('texture-compression-astc') ? 1 : 0, bc: Shard.noBC ? 0 : 1, ls: adapter.limits.maxSampledTexturesPerShaderStage | 0, li: adapter.limits.maxInterStageShaderVariables | 0 });
 async function astcLoad() {
-	if (!device.features.has('texture-compression-astc')) { logLine('textures: this GPU has no ASTC support, decoding block-compressed textures'); gfxSay('Textures: this GPU does not offer ASTC (' + (Shard.noBC ? 'BC decoded' : 'BC native') + ')', true); return; }
+	setInterval(() => { const f = presentCount - gfxSkipP; if (f > 0) gfxSkip = Math.round((skippedDraws - gfxSkipD) / f); gfxSkipD = skippedDraws; gfxSkipP = presentCount; gfxReport(true); }, 2000);
+	if (!device.features.has('texture-compression-astc')) { logLine('textures: this GPU has no ASTC support, decoding block-compressed textures'); gfxReport(true); return; }
 	const fi = files.get('textures/index.json');
-	if (!fi) { logLine('textures: no pack'); gfxSay('Textures: ASTC available, no pack found', true); return; }
+	if (!fi) { logLine('textures: no pack'); gfxReport(true); return; }
 	try {
 		const idx = JSON.parse(await fi.text()), packs = [];
-		for (let i = 0; i < idx.packs; i++) packs.push(new Uint8Array(await files.get('textures/pack' + String(i).padStart(2, '0') + '.bin').arrayBuffer()));
-		astcPacks = packs; astcIdx = idx; Shard.astcStat = astcStat; setInterval(() => logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB'), 20000);
-		logLine('textures: ' + Object.keys(idx.t).length + ' native ASTC textures loaded (' + (packs.reduce((a, b) => a + b.length, 0) / 1048576).toFixed(1) + ' MB)'); gfxReport(true);
+		for (let i = 0; i < idx.packs; i++) packs.push(files.get('textures/pack' + String(i).padStart(2, '0') + '.bin'));
+		if (packs.some((f) => !f)) throw new Error('pack file missing');
+		astcFiles = packs; astcIdx = idx; Shard.astcStat = astcStat;
+		logLine('textures: ' + Object.keys(idx.t).length + ' native ASTC textures in ' + packs.length + ' pack file(s), read when a texture first appears'); gfxReport(true);
 	} catch (e) { logLine('textures: pack not loaded: ' + ((e && e.message) || e)); gfxSay('Textures: ASTC pack failed to load (' + ((e && e.message) || e) + ')', true); }
 }
 // hash of the blocks of one upload, row by row (padding between rows is not part of it): two 32-bit lanes, so a collision needs both
@@ -104,35 +109,42 @@ function texKey(kind, w, h, mip, slice, x, y, bpr, dataOff) {
 	keyNum = b >>> 0;
 	return kind + '-' + w + 'x' + h + '-' + (a >>> 0).toString(16) + '-' + (b >>> 0).toString(16);
 }
+// the command loop awaits this before the first upload of a block-compressed texture: if the pack has the texture, its blocks are read now (a slice of the pack file), so the upload itself stays synchronous
+async function astcPrefetch(id, mip, slice, x, y, w, h, bpr, dataOff) {
+	const o = objs.get(id);
+	if (!o || !o.bc || o.astc !== undefined || o.pk !== undefined || o.desc.dimension === '3d' || o.bc === 'bc4' || o.bc === 'bc5' || o.bc === 'bc6h') return;
+	o.pk = texKey(o.bc, w, h, mip, slice, x, y, bpr, dataOff); o.pkNum = keyNum;
+	const e = astcIdx && astcIdx.t[o.pk]; if (!e) return;
+	try { o.astcRaw = new Uint8Array(await astcFiles[e.p].slice(e.o, e.o + e.l).arrayBuffer()); } catch (err) { logOnce('astcread', 'textures: pack read failed: ' + ((err && err.message) || err)); }
+}
 function astcFirst(o, mip, slice, x, y, w, h, bpr, size, dataOff) {
 	o.astc = null;
 	if (o.bc === 'bc4' || o.bc === 'bc5') return;
-	const key = texKey(o.bc, w, h, mip, slice, x, y, bpr, dataOff);
+	let key = o.pk;
+	if (key === undefined) { key = texKey(o.bc, w, h, mip, slice, x, y, bpr, dataOff); o.pkNum = keyNum; }
 	if (HARVEST) {
 		if (!hvChan) hvChan = new BroadcastChannel('tex-harvest');
-		const d = o.desc; o.hv = { key, sel: keyNum % HARVEST === 0 };
+		const d = o.desc; o.hv = { key, sel: o.pkNum % HARVEST === 0 };
 		hvChan.postMessage({ t: 'seen', key, kind: o.bc, srgb: !!o.bcSrgb, W: d.size.width, H: d.size.height, mips: d.mipLevelCount, layers: d.size.depthOrArrayLayers, sel: o.hv.sel });
 	}
 	const e = astcIdx && astcIdx.t[key], d = o.desc;
-	gfxReport(); if (++astcStat.seen % 250 === 0) logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB');
-	if (e) astcStat.matched = (astcStat.matched || 0) + 1;
-	if (astcStat.seen < 40 || e) logLine('textures: first upload ' + key + (e ? ' MATCH' : ''));
-	if (!e || e.W !== d.size.width || e.H !== d.size.height || e.mips !== d.mipLevelCount || e.layers !== d.size.depthOrArrayLayers || e.srgb !== !!o.bcSrgb) return;
+	if (++astcStat.seen % 500 === 0) gfxReport();
+	if (!e || !o.astcRaw || e.W !== d.size.width || e.H !== d.size.height || e.mips !== d.mipLevelCount || e.layers !== d.size.depthOrArrayLayers || e.srgb !== !!o.bcSrgb) { o.astcRaw = null; return; }
 	endPass();
 	const nd = Object.assign({}, d, { format: ASTC_OF[!!o.bcSrgb], usage: d.usage & ~GPUTextureUsage.STORAGE_BINDING, viewFormats: [ASTC_OF[!o.bcSrgb]] });
-	let nt; try { nt = device.createTexture(nd); } catch (err) { logOnce('astcfail', 'textures: ASTC texture failed: ' + err.message); return; }
+	let nt; try { nt = device.createTexture(nd); } catch (err) { logOnce('astcfail', 'textures: ASTC texture failed: ' + err.message); o.astcRaw = null; return; }
 	o.tex.destroy(); texBytesAlive += textureBytes(nd) - o.bytes; o.bytes = textureBytes(nd);
 	o.tex = nt; o.desc = nd; o.format = nd.format; o.views = new Map(); o.bcViews = null;
-	o.astc = new Map(e.u.map((u) => [u[0] + ',' + u[1] + ',' + u[2] + ',' + u[3] + ',' + u[4] + ',' + u[5], u]));
+	o.astc = new Map(e.u.map((u) => [u[0] + ',' + u[1] + ',' + u[2] + ',' + u[3] + ',' + u[4] + ',' + u[5], u])); o.astcLeft = e.u.length;
 	astcStat.textures++; gfxReport();
-	if (astcStat.textures === 1 || astcStat.textures % 25 === 0) logLine('textures: ' + JSON.stringify(astcStat) + ', GPU texture memory ' + (texBytesAlive / 1048576 | 0) + ' MB');
 }
 function astcUpload(o, mip, slice, x, y, w, h) {
 	const u = o.astc.get(mip + ',' + slice + ',' + x + ',' + y + ',' + w + ',' + h);
 	if (!u) { if (!astcStat.missing++) logLine('textures: an upload is missing from the pack (' + mip + ',' + slice + ',' + x + ',' + y + ',' + w + ',' + h + ')'); return; }
 	const bx = (w + 3) >> 2, by = (h + 3) >> 2;
-	device.queue.writeTexture({ texture: o.tex, mipLevel: mip, origin: { x, y, z: slice } }, astcPacks[u[6]], { offset: u[7], bytesPerRow: bx * 16, rowsPerImage: by }, { width: bx * 4, height: by * 4, depthOrArrayLayers: 1 });
-	astcStat.uploads++; astcStat.bytes += u[8];
+	device.queue.writeTexture({ texture: o.tex, mipLevel: mip, origin: { x, y, z: slice } }, o.astcRaw, { offset: u[6], bytesPerRow: bx * 16, rowsPerImage: by }, { width: bx * 4, height: by * 4, depthOrArrayLayers: 1 });
+	astcStat.uploads++; astcStat.bytes += u[7];
+	if (--o.astcLeft <= 0) o.astcRaw = null;		// every block of this texture is on the GPU
 }
 // harvest builds only (Mac, no ASTC): the blocks of every upload of a sampled texture, tightly packed, for the offline converter
 function harvestUpload(o, mip, slice, x, y, w, h, bpr, hvOff) {
@@ -2875,7 +2887,7 @@ async function present(id) {
 		pass2.end();
 	}
 	// debugging aid: WGPU_SHOT_EVERY=<n> WGPU_SHOT_PREFIX=<path prefix> writes <prefix><presentNumber>.png every n-th present
-	presentCount++; Shard.gpuPresents = presentCount;
+	presentCount++; Shard.gpuPresents = presentCount; frameNote();
 	{
 		const tn = performance.now();
 		if (lastPresentT) {
@@ -3039,7 +3051,7 @@ async function runCommands(tail, head) {
 			fr.upBytes += sz;
 			break;
 		}
-		case 13 /* UPLOAD_TEXTURE */: { const t0 = performance.now(); fr.upBytes += u32[p + 11]; uploadTexture(u32[p], u32[p + 1], u32[p + 2], u32[p + 3], u32[p + 4], u32[p + 5], u32[p + 6], u32[p + 7], u32[p + 8], u32[p + 9], u32[p + 10], u32[p + 11], (p + 12) * 4); fr.up += performance.now() - t0; break; }
+		case 13 /* UPLOAD_TEXTURE */: { const t0 = performance.now(); fr.upBytes += u32[p + 11]; if (astcIdx || HARVEST) await astcPrefetch(u32[p], u32[p + 1], u32[p + 2], u32[p + 3], u32[p + 4], u32[p + 6], u32[p + 7], u32[p + 9], (p + 12) * 4); uploadTexture(u32[p], u32[p + 1], u32[p + 2], u32[p + 3], u32[p + 4], u32[p + 5], u32[p + 6], u32[p + 7], u32[p + 8], u32[p + 9], u32[p + 10], u32[p + 11], (p + 12) * 4); fr.up += performance.now() - t0; break; }
 		case 14 /* CREATE_SHADER */: createShader(p, n); break;
 		case 15 /* CREATE_LAYOUT */: createLayout(p); break;
 		case 16 /* CREATE_STATE */: createState(p, n); break;
