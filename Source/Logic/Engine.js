@@ -761,13 +761,19 @@ function applyInput(snap) {
 }
 S.onPageMessage = (d) => { if (d.inputSnap) applyInput(d.inputSnap); };
 // ---- audio: the engine mixer writes interleaved stereo float frames into a ring in the heap (header int32 words: 0 write, 1 read, 2 capacity, 3 heartbeat, 4 peak; data at +64 bytes).
-// Sound is switched off in this build (no audio device is created and nothing plays), but the engine's own clock follows the mixer, so the ring is drained here in step with real time
-// and the mixer never waits for space.
+// The engine plays no sound here (-noaudio: no device, nothing plays), but its own clock follows the mixer, so the ring is drained here and the mixer never waits for space. The sound
+// system itself stays on (no -nosound): scripts wait for their sounds, and without them some missions and the benchmark flight never go on.
 let aRing = 0, aTimer = 0;
 S.audioStart = (ring, capacity) => {
 	aRing = ring;
 	if (aTimer) clearInterval(aTimer);
-	aTimer = setInterval(() => { growMemViews(); const w = aRing / 4; Atomics.add(HEAP32, w + 3, 1); Atomics.store(HEAP32, w + 1, Atomics.load(HEAP32, w)); }, 10);
+	let rateW = 0, rateT = 0;
+	aTimer = setInterval(() => {
+		growMemViews(); const w = aRing / 4, written = Atomics.load(HEAP32, w);
+		Atomics.add(HEAP32, w + 3, 1); Atomics.store(HEAP32, w + 1, written);
+		const t = performance.now();		// how fast the mixer's clock runs (written per second; real time is about 48000): the engine's own timing follows it, so a cutscene is only as fast as this
+		if (!rateT) { rateT = t; rateW = written; } else if (t - rateT >= 2000) { S.audioRate = Math.round(((written - rateW) >>> 0) * 1000 / (t - rateT)); rateT = t; rateW = written; if (S.pushStatus) S.pushStatus(); }
+	}, 10);
 };
 const prevOnPage = S.onPageMessage;
 S.onPageMessage = (d) => {

@@ -218,7 +218,7 @@ const TROUBLE = /out of memory|no memory|alloc|FAILED|assert|timed? ?out|stall|s
 let memLine = '', troubles = [], statusSent = 0;
 const trouble = (t) => { if (troubles.includes(t)) return; troubles.push(t); if (troubles.length > 3) troubles.shift(); S.pushStatus(); };
 S.noteMissing = (path) => trouble('missing file: ' + path);
-S.pushStatus = () => { const t = performance.now(); if (t - statusSent < 2000) return; statusSent = t; postMessage({ status: [memLine].concat(troubles).filter(Boolean).join('\n') }); };
+S.pushStatus = () => { const t = performance.now(); if (t - statusSent < 2000) return; statusSent = t; postMessage({ status: [memLine + (S.audioRate !== undefined ? ', audio clock ' + S.audioRate + '/s' : '')].concat(troubles).filter(Boolean).join('\n') }); };
 S.noteLine = (line) => { if (line.startsWith('[wasm] mem:')) { memLine = line.slice(7, 200); S.pushStatus(); } else if (TROUBLE.test(line) && !NOISE.test(line)) trouble(line.slice(0, 150)); return S.noteName(line); };
 S.noteName = (line) => { const m = /engine thread \d+: (.*)/.exec(line); if (m && S.CUR) { S.CUR.name = m[1]; if (/mixer/i.test(m[1])) { S.CUR.mixer = true; } if (/RenderThread/.test(m[1])) S.CUR.rt = true; } };
 // who is the engine waiting for? classify every parked thread's futex address: inside the GPU command ring, inside the io request table, or elsewhere (engine-internal locks/semaphores)
