@@ -24,13 +24,15 @@ html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 12px 
 .spin { flex: none; width: 22px; height: 22px; margin-left: 2px; background: url('Source/Assets/Spinner.png') center / 24px 24px no-repeat; animation: spin 2s steps(60) infinite; }
 @keyframes spin { from { transform: rotate(0deg) scaleX(-1); } to { transform: rotate(-360deg) scaleX(-1); } }
 #menu { gap: 14px; }
+#buttons { display: flex; gap: 14px; }
+#prompt { text-shadow: .85px .85px 1px rgba(0, 0, 0, .45); }
 #menu button { display: flex; align-items: center; height: 24px; padding: 0; border: 0; background: none; color: #fff; font: 12px Chalet, sans-serif; cursor: pointer; }
 .key { margin-left: 4px; min-width: 12px; height: 15px; padding: 0 4px; line-height: 16px; border-radius: 2px; background: #fff; color: #000; font-size: 10px; font-style: normal; text-align: center; text-transform: uppercase; }
 #label { text-shadow: .85px .85px 1px rgba(0, 0, 0, .45); }
 #pct { margin-left: 7px; font-variant-numeric: tabular-nums; }
 #gfx { position: fixed; left: 8px; top: 8px; max-width: 70vw; white-space: pre-wrap; opacity: .75; pointer-events: none; z-index: 6; font-size: 12px; }
 #hud { position: fixed; left: 8px; bottom: 8px; max-width: 60vw; white-space: pre-wrap; opacity: .8; pointer-events: none; z-index: 6; }
-#menu[hidden], #menu button[hidden], #mode[hidden], #pct[hidden] { display: none; }
+#menu[hidden], #status[hidden], #prompt[hidden], #pct[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -38,320 +40,390 @@ html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 12px 
 <div id="hud"></div>
 <div id="gfx"></div>
 <div id="loading">
-<div id="stage"><div id="screens"></div><img id="logo" src="Source/Assets/Logo.png" alt=""><div id="bars"><div class="bar" id="menu" hidden><button id="pick"><span>Select Game Folder</span><i class="key">Enter</i></button><button id="size-button"><span id="size-text">Picture Size</span><i class="key">S</i></button><button id="erase" hidden><span>Erase Saved Progress</span><i class="key">E</i></button></div><div class="bar" id="mode"><span>Loading Story Mode</span><i class="spin"></i></div><div class="bar"><span id="label">Looking for the game data...</span><span id="pct" hidden>0%</span><i class="spin"></i></div></div></div>
+<div id="stage"><div id="screens"></div><img id="logo" src="Source/Assets/Logo.png" alt=""><div id="bars"><div class="bar" id="menu" hidden><span id="prompt" hidden></span><span id="buttons"></span></div><div class="bar" id="status"><span id="label">Verifying Server</span><span id="pct" hidden>0%</span><i class="spin"></i></div></div></div>
 </div>
 <input id="folder" type="file" webkitdirectory multiple hidden>
 <script type="module">
-const ARA = 'Source/Assets/Art/';
-const ARR = 1;
-const AR = ['-rootdir=/game/', '-wgpu', '-nodisplaycalibration', '-noSocialClub', '-pc:nosocialclub', '-nonetwork', '-output', '-forceResolution', '-Script_all=warning', '-replay_all=warning',
+const CARR = 'Source/Assets/Art/';
+const RRR = ['-rootdir=/game/', '-wgpu', '-nodisplaycalibration', '-noSocialClub', '-pc:nosocialclub', '-nonetwork', '-output', '-forceResolution', '-Script_all=warning', '-replay_all=warning',
 '-fastscriptcore', '-frameLimit=1', '-numCores=2', '-noaudio', '-noaudiodevice', '-nullaudio',
 '-textureQuality=0', '-pedVariety=0', '-vehicleVariety=0', '-shadowQuality=-1', '-reflectionQuality=0', '-particleQuality=0', '-grassQuality=0', '-cityDensity=0'];
-const RCAA = document.getElementById('hud');
-const RARC = document.getElementById('gfx');
-let RRAA = 0, RACC = '', RACR = '', RARR = '';
-const RACA = () => { RARC.textContent = [RARR, RACC].filter(Boolean).join(' | ') + (RACR ? '\n' + RACR : ''); };
-new BroadcastChannel('game-fps').onmessage = (ARRA) => { RARR = 'FPS ' + Math.round(ARRA.data.fps); RACA(); };
-addEventListener('keydown', (ARRA) => { if (ARRA.code === 'Backquote') RARC.hidden = !RARC.hidden; });
-const CCR = document.getElementById('canvas');
-let AARAA = 'native';
-let ARRAR = [1280, 720];
-new BroadcastChannel('game-crash').onmessage = (ACAR) => {
-const AACAR = ACAR.data;
-const AAAAC = new RegExp('memory|OOM|Aborted\\(|RangeError|grow', 'i').test(AACAR.text);
-RCAA.textContent = 'The game stopped (' + AACAR.kind + '): ' + AACAR.text.split('\n')[0].slice(0, 200) + (AAAAC ? ' - this looks like a lack of memory: close other tabs and reload.' : ' - reload the page.');
-RCAA.style.color = '#f96';
-RCAA.dataset.error = '';
+const ARCRR = document.getElementById('hud');
+const ARRAC = document.getElementById('gfx');
+let ARRCA = 0, ARRRC = '', ARRRR = '', ARRAR = '';
+const ARRRA = () => { ARRAC.textContent = [ARRAR, ARRRC].filter(Boolean).join(' | ') + (ARRRR ? '\n' + ARRRR : ''); };
+new BroadcastChannel('game-fps').onmessage = (AACCA) => { ARRAR = 'FPS ' + Math.round(AACCA.data.fps); ARRRA(); };
+addEventListener('keydown', (AACCA) => { if (AACCA.code === 'Backquote') ARRAC.hidden = !ARRAC.hidden; });
+const AACAA = document.getElementById('canvas');
+let ACCRC = 'native';
+let RARRC = [1280, 720];
+new BroadcastChannel('game-crash').onmessage = (ARAAC) => {
+const RAARR = ARAAC.data;
+const ACCAR = new RegExp('memory|OOM|Aborted\\(|RangeError|grow', 'i').test(RAARR.text);
+ARCRR.textContent = 'The game stopped (' + RAARR.kind + '): ' + RAARR.text.split('\n')[0].slice(0, 200) + (ACCAR ? ' - this looks like a lack of memory: close other tabs and reload.' : ' - reload the page.');
+ARCRR.style.color = '#f96';
+ARCRR.dataset.error = '';
 };
-let ARRAC = () => {};
+let RARCA = () => {};
 {
-const ARRAA = document.getElementById('stage'), RRCC = document.getElementById('screens');
-const ACCR = () => {
-const AACCR = Math.min(innerWidth / 1280, innerHeight / 720);
-ARRAA.style.transform = 'translate(' + (innerWidth - 1280 * AACCR) / 2 + 'px,' + (innerHeight - 720 * AACCR) / 2 + 'px) scale(' + AACCR + ')';
+const RARRR = document.getElementById('stage'), ARCRA = document.getElementById('screens');
+const ARACA = () => {
+const RAACA = Math.min(innerWidth / 1280, innerHeight / 720);
+RARRR.style.transform = 'translate(' + (innerWidth - 1280 * RAACA) / 2 + 'px,' + (innerHeight - 720 * RAACA) / 2 + 'px) scale(' + RAACA + ')';
 };
-ACCR();
-addEventListener('resize', ACCR);
-const CACR = (ARCAR, ACAAC, RRRR, ACRAR, ACRRA, ACRRR, ARCCA) => ({ tex: ARCAR, w: ACAAC, h: RRRR, x: ACRAR, y: ACRRA, yr: ACRRR, to: ARCCA });
-const RCC = (CCAA, ACRRR, ARCCA, ACRAR = 98) => CACR('ls' + CCAA + '_background', 1024, 512, ACRAR, 95, ACRRR, ARCCA);
-const RAAR = (CCAA, CCAR, ACAAC, RRRR, ACRAR, ACRRA, ARCCR, ACRRR = 0) => CACR('ls' + CCAA + '_' + CCAR, ACAAC, RRRR, ACRAR, ACRRA, ACRRR, { x: ARCCR });
-const AAR = [
-[CACR('beach_bg', 1024, 512, 98, 95, 20, { yr: -6, xr: 5 }), CACR('beach_fg', 343, 629, 480, 95, 0, { x: 720 })],
+ARACA();
+addEventListener('resize', ARACA);
+const ACACA = (RACAR, RRAAA, ARCAA, RRARA, RRARC, RRACA, RACRC) => ({ tex: RACAR, w: RRAAA, h: ARCAA, x: RRARA, y: RRARC, yr: RRACA, to: RACRC });
+const AARRA = (ACRAC, RRACA, RACRC, RRARA = 98) => ACACA('ls' + ACRAC + '_background', 1024, 512, RRARA, 95, RRACA, RACRC);
+const ARACC = (ACRAC, ACRRA, RRAAA, ARCAA, RRARA, RRARC, RACCA, RRACA = 0) => ACACA('ls' + ACRAC + '_' + ACRRA, RRAAA, ARCAA, RRARA, RRARC, RRACA, { x: RACCA });
+const CARA = [
+[ACACA('beach_bg', 1024, 512, 98, 95, 20, { yr: -6, xr: 5 }), ACACA('beach_fg', 343, 629, 480, 95, 0, { x: 720 })],
 null,
-[RCC(0, 7, { yr: -7 }), RAAR(0, 'foreground', 299, 599, 360, 140, 560, 7)],
-[RCC(1, 6, { yr: -12 }), RAAR(1, 'foreground', 503, 206, 300, 465, 480), RAAR(1, 'foreground_franklin', 368, 588, 440, 140, 745)],
-[RCC(2, 7, { yr: -5, xr: 5 }), RAAR(2, 'foreground', 311, 558, 745, 200, 450), RAAR(2, 'foreground_chop', 320, 512, 640, 260, 310)],
-[RCC(3, 12, { yr: -4 }, 110), RAAR(3, 'foreground', 412, 609, 440, 120, 730)],
-[RCC(4, 7, { yr: -4, xr: 5 }), RAAR(4, 'foreground', 251, 643, 400, 85, 250)],
-[RCC(5, 7, { yr: -6 }), RAAR(5, 'foreground', 389, 640, 450, 95, 700)],
-[RCC(6, 7, { yr: 0, xr: 5 }), RAAR(6, 'foreground', 367, 603, 410, 115, 800)],
-[RCC(7, 6, { yr: -6, xr: 5 }), RAAR(7, 'foreground', 311, 625, 860, 95, 520)],
-[RCC(8, 7, { yr: -5, xr: 5 }), RAAR(8, 'foreground', 492, 497, 400, 190, 660)],
-[RCC(9, 7, { yr: -3, xr: 5 }), RAAR(9, 'foreground', 331, 675, 220, 50, 140)],
-[RCC(10, 6, { yr: -5, xr: 5 }), RAAR(10, 'foreground', 352, 682, 545, 65, 485)],
-[RCC(11, 7, { yr: -3, xr: 5 }), RAAR(11, 'foreground', 344, 669, 309, 51, 424)],
-[RCC(12, 6, { yr: -4 }), RAAR(12, 'foreground_michael', 462, 677, 345, 42, 220)],
-[RCC(13, 5, { yr: -6, xr: 5 }), RAAR(13, 'foreground', 399, 681, 430, 39, 250)],
-[RCC(14, 6, { yr: -2, xr: 5 }), RAAR(14, 'foreground', 392, 631, 650, 95, 850)],
-[RCC(15, 6, { yr: -3, xr: 5 }), RAAR(15, 'foreground', 385, 642, 404, 78, 261)],
-[RCC(16, 6, { yr: -3, xr: 5 }), RAAR(16, 'foreground', 300, 600, 300, 150, 400)],
+[AARRA(0, 7, { yr: -7 }), ARACC(0, 'foreground', 299, 599, 360, 140, 560, 7)],
+[AARRA(1, 6, { yr: -12 }), ARACC(1, 'foreground', 503, 206, 300, 465, 480), ARACC(1, 'foreground_franklin', 368, 588, 440, 140, 745)],
+[AARRA(2, 7, { yr: -5, xr: 5 }), ARACC(2, 'foreground', 311, 558, 745, 200, 450), ARACC(2, 'foreground_chop', 320, 512, 640, 260, 310)],
+[AARRA(3, 12, { yr: -4 }, 110), ARACC(3, 'foreground', 412, 609, 440, 120, 730)],
+[AARRA(4, 7, { yr: -4, xr: 5 }), ARACC(4, 'foreground', 251, 643, 400, 85, 250)],
+[AARRA(5, 7, { yr: -6 }), ARACC(5, 'foreground', 389, 640, 450, 95, 700)],
+[AARRA(6, 7, { yr: 0, xr: 5 }), ARACC(6, 'foreground', 367, 603, 410, 115, 800)],
+[AARRA(7, 6, { yr: -6, xr: 5 }), ARACC(7, 'foreground', 311, 625, 860, 95, 520)],
+[AARRA(8, 7, { yr: -5, xr: 5 }), ARACC(8, 'foreground', 492, 497, 400, 190, 660)],
+[AARRA(9, 7, { yr: -3, xr: 5 }), ARACC(9, 'foreground', 331, 675, 220, 50, 140)],
+[AARRA(10, 6, { yr: -5, xr: 5 }), ARACC(10, 'foreground', 352, 682, 545, 65, 485)],
+[AARRA(11, 7, { yr: -3, xr: 5 }), ARACC(11, 'foreground', 344, 669, 309, 51, 424)],
+[AARRA(12, 6, { yr: -4 }), ARACC(12, 'foreground_michael', 462, 677, 345, 42, 220)],
+[AARRA(13, 5, { yr: -6, xr: 5 }), ARACC(13, 'foreground', 399, 681, 430, 39, 250)],
+[AARRA(14, 6, { yr: -2, xr: 5 }), ARACC(14, 'foreground', 392, 631, 650, 95, 850)],
+[AARRA(15, 6, { yr: -3, xr: 5 }), ARACC(15, 'foreground', 385, 642, 404, 78, 261)],
+[AARRA(16, 6, { yr: -3, xr: 5 }), ARACC(16, 'foreground', 300, 600, 300, 150, 400)],
 ];
-const AAA = [[0, 16, 18, 3, 12, 2, 17, 10, 9, 8, 15, 6, 11, 14, 4, 7, 13], [0, 4, 6, 17, 11, 16, 18, 7, 9, 15, 3, 14, 10, 13, 2, 8, 12],
+const RARC = [[0, 16, 18, 3, 12, 2, 17, 10, 9, 8, 15, 6, 11, 14, 4, 7, 13], [0, 4, 6, 17, 11, 16, 18, 7, 9, 15, 3, 14, 10, 13, 2, 8, 12],
 [0, 7, 16, 14, 13, 3, 10, 2, 15, 18, 8, 9, 4, 17, 12, 6, 11], [0, 8, 18, 9, 13, 4, 11, 14, 7, 17, 6, 12, 3, 16, 2, 15, 10],
 [0, 11, 12, 7, 18, 14, 9, 13, 4, 2, 15, 11, 8, 16, 6, 3, 17], [0, 10, 16, 2, 13, 17, 8, 9, 18, 3, 12, 6, 7, 4, 14, 15, 10]];
-const AAAAA = AAA[Math.floor(Math.random() * AAA.length)];
-const AAAC = (ARRCR) => (ARRCR < 0.5 ? 4 * ARRCR * ARRCR * ARRCR : 1 - Math.pow(2 - 2 * ARRCR, 3) / 2);
-const RCR = (ARCAR) => ARCAR.split('_').map((AAARR) => AAARR.charAt(0).toUpperCase() + AAARR.slice(1)).join('') + '.webp';
-const ARACR = (AACCC, ACRAR) => {
-AACCC.el.style.transform = 'translateX(' + ACRAR + 'px)';
-for (const CRC of AACCC.cams) CRC.style.perspectiveOrigin = (640 - ACRAR) + 'px 360px';
+const ACCAA = RARC[Math.floor(Math.random() * RARC.length)];
+const AACAC = (RACAA) => (RACAA < 0.5 ? 4 * RACAA * RACAA * RACAA : 1 - Math.pow(2 - 2 * RACAA, 3) / 2);
+const AARAC = (RACAR) => RACAR.split('_').map((ACCRA) => ACCRA.charAt(0).toUpperCase() + ACCRA.slice(1)).join('') + '.webp';
+const RARAC = (RAACR, RRARA) => {
+RAACR.el.style.transform = 'translateX(' + RRARA + 'px)';
+for (const AARCR of RAACR.cams) AARCR.style.perspectiveOrigin = (640 - RRARA) + 'px 360px';
 };
-const AARAR = (RCCC, ACRAR, ACRRR, ACRAC) => { RCCC.el.style.transform = 'translate3d(' + ACRAR + 'px,' + RCCC.y + 'px,0) rotateY(' + -ACRRR + 'deg) rotateX(' + -ACRAC + 'deg)'; };
-const AARRA = (RCAR) => {
-const CACC = AAR[AAAAA[RCAR]].map((AACC) => Object.assign({}, AACC, { img: Object.assign(new Image(), { src: ARA + RCR(AACC.tex) }) }));
-return Promise.all(CACC.map((RCCC) => RCCC.img.decode().catch(() => {}))).then(() => CACC);
+const ACCCA = (ACAAR, RRARA, RRACA, RRARR) => { ACAAR.el.style.transform = 'translate3d(' + RRARA + 'px,' + ACAAR.y + 'px,0) rotateY(' + -RRACA + 'deg) rotateX(' + -RRARR + 'deg)'; };
+const ACCCR = (ARCRC) => {
+const ACACR = CARA[ACCAA[ARCRC]].map((AACRR) => Object.assign({}, AACRR, { img: Object.assign(new Image(), { src: CARR + AARAC(AACRR.tex) }) }));
+return Promise.all(ACACR.map((ACAAR) => ACAAR.img.decode().catch(() => {}))).then(() => ACACR);
 };
-let RRR = null, CRAA = null, RCAC = 0, RCA = -1, ARCRR = 0, AARCA = 0, ARRRA = false;
-const ARAAA = (ARAA) => {
-const CCRC = performance.now();
-RCA = RCA <= 0 ? 1 : -1;
-const ARRR = document.createElement('div');
-ARRR.className = 'screen';
-const CCA = [];
-const AACCC = { el: ARRR, slideFrom: RCA * 1280, start: CCRC, settled: 0, cams: CCA, layers: ARAA.map((AACC) => {
-const CRC = document.createElement('div'), RCCC = document.createElement('div');
-CRC.className = 'cam';
-RCCC.className = 'layer';
-RCCC.style.width = AACC.w + 'px'; RCCC.style.height = AACC.h + 'px';
-RCCC.style.backgroundImage = 'url(' + AACC.img.src + ')';
-CRC.appendChild(RCCC);
-ARRR.appendChild(CRC);
-CCA.push(CRC);
-return { el: RCCC, y: AACC.y, x0: AACC.x, yr0: AACC.yr, xr0: 0, x1: AACC.to.x ?? AACC.x, yr1: AACC.to.yr ?? AACC.yr, xr1: AACC.to.xr ?? 0 };
+let AAACC = null, ACACC = null, ARCCA = 0, AARAR = -1, RACRR = 0, RAAAA = 0, RARCR = false;
+const RAACC = (AACRC) => {
+const ACRCR = performance.now();
+AARAR = AARAR <= 0 ? 1 : -1;
+const AACCR = document.createElement('div');
+AACCR.className = 'screen';
+const AARCC = [];
+const RAACR = { el: AACCR, slideFrom: AARAR * 1280, start: ACRCR, settled: 0, cams: AARCC, layers: AACRC.map((AACRR) => {
+const AARCR = document.createElement('div'), ACAAR = document.createElement('div');
+AARCR.className = 'cam';
+ACAAR.className = 'layer';
+ACAAR.style.width = AACRR.w + 'px'; ACAAR.style.height = AACRR.h + 'px';
+ACAAR.style.backgroundImage = 'url(' + AACRR.img.src + ')';
+AARCR.appendChild(ACAAR);
+AACCR.appendChild(AARCR);
+AARCC.push(AARCR);
+return { el: ACAAR, y: AACRR.y, x0: AACRR.x, yr0: AACRR.yr, xr0: 0, x1: AACRR.to.x ?? AACRR.x, yr1: AACRR.to.yr ?? AACRR.yr, xr1: AACRR.to.xr ?? 0 };
 }) };
-for (const RCCC of AACCC.layers) AARAR(RCCC, RCCC.x0, RCCC.yr0, RCCC.xr0);
-ARACR(AACCC, AACCC.slideFrom);
-RRCC.appendChild(ARRR);
-if (CRAA) CRAA.el.remove();
-CRAA = RRR;
-if (CRAA) { CRAA.slideFrom = 0; CRAA.slideTo = -RCA * 1280; CRAA.start = CCRC; }
-RRR = AACCC;
-AACCC.slideTo = 0;
+for (const ACAAR of RAACR.layers) ACCCA(ACAAR, ACAAR.x0, ACAAR.yr0, ACAAR.xr0);
+RARAC(RAACR, RAACR.slideFrom);
+ARCRA.appendChild(AACCR);
+if (ACACC) ACACC.el.remove();
+ACACC = AAACC;
+if (ACACC) { ACACC.slideFrom = 0; ACACC.slideTo = -AARAR * 1280; ACACC.start = ACRCR; }
+AAACC = RAACR;
+RAACR.slideTo = 0;
 };
-const ARCRA = (CCRC) => {
-for (const AACCC of [CRAA, RRR]) {
-if (!AACCC) continue;
-const AAARA = Math.min(1, (CCRC - AACCC.start) / 850);
-if (AAARA < 1 || !AACCC.slid) { ARACR(AACCC, AACCC.slideFrom + (AACCC.slideTo - AACCC.slideFrom) * AAAC(AAARA)); AACCC.slid = AAARA === 1; }
-if (AACCC === RRR && AAARA === 1 && !AACCC.settled) AACCC.settled = CCRC;
-if (AACCC.settled) {
-const ARRCR = Math.min(1, (CCRC - AACCC.settled) / 42000);
-for (const RCCC of AACCC.layers) AARAR(RCCC, RCCC.x0 + (RCCC.x1 - RCCC.x0) * ARRCR, RCCC.yr0 + (RCCC.yr1 - RCCC.yr0) * ARRCR, RCCC.xr0 + (RCCC.xr1 - RCCC.xr0) * ARRCR);
+const RACRA = (ACRCR) => {
+for (const RAACR of [ACACC, AAACC]) {
+if (!RAACR) continue;
+const ACCAC = Math.min(1, (ACRCR - RAACR.start) / 850);
+if (ACCAC < 1 || !RAACR.slid) { RARAC(RAACR, RAACR.slideFrom + (RAACR.slideTo - RAACR.slideFrom) * AACAC(ACCAC)); RAACR.slid = ACCAC === 1; }
+if (RAACR === AAACC && ACCAC === 1 && !RAACR.settled) RAACR.settled = ACRCR;
+if (RAACR.settled) {
+const RACAA = Math.min(1, (ACRCR - RAACR.settled) / 42000);
+for (const ACAAR of RAACR.layers) ACCCA(ACAAR, ACAAR.x0 + (ACAAR.x1 - ACAAR.x0) * RACAA, ACAAR.yr0 + (ACAAR.yr1 - ACAAR.yr0) * RACAA, ACAAR.xr0 + (ACAAR.xr1 - ACAAR.xr0) * RACAA);
 }
-if (AACCC === CRAA && AAARA === 1) { AACCC.el.remove(); CRAA = null; }
+if (RAACR === ACACC && ACCAC === 1) { RAACR.el.remove(); ACACC = null; }
 }
-if (!ARRRA) AARCA = requestAnimationFrame(ARCRA);
+if (!RARCR) RAAAA = requestAnimationFrame(RACRA);
 };
-let CCAC = AARRA(0);
-const AARR = () => CCAC.then((ARAA) => {
-if (ARRRA) return;
-ARAAA(ARAA);
-RCAC = (RCAC + 1) % AAAAA.length;
-CCAC = AARRA(RCAC);
-ARCRR = setTimeout(AARR, 14000);
+let ACRRR = ACCCR(0);
+const AACRA = () => ACRRR.then((AACRC) => {
+if (RARCR) return;
+RAACC(AACRC);
+ARCCA = (ARCCA + 1) % ACCAA.length;
+ACRRR = ACCCR(ARCCA);
+RACRR = setTimeout(AACRA, 14000);
 });
-ARCRR = setTimeout(AARR, 500);
-AARCA = requestAnimationFrame(ARCRA);
-ARRAC = () => { ARRRA = true; clearTimeout(ARCRR); cancelAnimationFrame(AARCA); };
+RACRR = setTimeout(AACRA, 500);
+RAAAA = requestAnimationFrame(RACRA);
+RARCA = () => { RARCR = true; clearTimeout(RACRR); cancelAnimationFrame(RAAAA); };
 }
-let RAAC = false;
-{
-const CRRA = document.getElementById('loading'), CAAC = document.getElementById('label'), AAACR = document.getElementById('pct');
-let ARCAA = 0, ARARR = 0, CARA = performance.now(), CARR = '', CRAC = false, AARC = 0, ACRAA = -1;
-const RAA = 1.2e9;
-new BroadcastChannel('game-progress').onmessage = (ACAR) => {
-const CRRC = ACAR.data;
-CARA = performance.now();
-if (CRRC.dl) { AARC += CRRC.dl; return; }
-if (CRRC.lines) return;
-if (CRRC.gfx !== undefined) { RACC = CRRC.gfx; RACA(); if (!RRAA) RRAA = setTimeout(() => { RARC.hidden = true; }, 900000); }
-if (CRRC.gpuLost) { RCAA.textContent = 'The graphics device was lost (' + CRRC.gpuLost + '): the screen will stay black. Reload the page.'; RCAA.style.color = '#f66'; RCAA.dataset.error = ''; return; }
-if (CRRC.error) { CAAC.textContent = CRRC.error; CAAC.style.color = '#e66'; return; }
-if (CRRC.pct > ARCAA) { ARCAA = CRRC.pct; if (CRRC.label) { CARR = CRRC.label; CAAC.textContent = CRRC.label; } if (CRRC.pct >= 72 && ACRAA < 0) ACRAA = AARC; }
-if (CRRC.compiling !== undefined) { CAAC.textContent = CARR = 'Preparing shaders'; ARCAA = Math.max(ARCAA, 99); }
-if (CRRC.world) {
-RAAC = true;
-RCAA.textContent = 'click the game to capture the mouse (Esc releases it, Shift+P switches keyboard mode)';
-setTimeout(() => { RCAA.textContent = ''; }, 15000);
+const RA = false;
+const RCRA = ['-textureQuality', '-pedVariety', '-vehicleVariety', '-shadowQuality', '-reflectionQuality', '-particleQuality', '-grassQuality', '-cityDensity'];
+const AARR = ['-textureQuality=2', '-pedVariety=2', '-vehicleVariety=2', '-shadowQuality=2', '-reflectionQuality=2', '-particleQuality=2', '-grassQuality=2', '-cityDensity=1'];
+const AAACR = 1.2e9;
+const ACAC = document.getElementById('loading'), RCAR = document.getElementById('menu'), RCAC = document.getElementById('prompt'), CR = document.getElementById('buttons');
+const CRRC = document.getElementById('status'), CRCA = document.getElementById('label'), RRCA = document.getElementById('pct');
+let AAAC = false, ACAA = false, CCAR = 0, CRAA = 0, RAA = 0, AAACA = -1, ARCC = performance.now(), R = [], CRRA = RA ? 1 : 0, CRRR = null, CRAC = false, AAARA = false;
+let CAAR = null, CAAA = null;
+const RCR = new Promise((RCCC) => { CAAR = RCCC; });
+const ACCC = new Promise((RCCC) => { CAAA = RCCC; });
+const AAAAA = (RAAA) => new Promise((RCCC) => setTimeout(RCCC, RAAA));
+const RARA = (CCAC, ARA) => { ARCRR.textContent = CCAC; ARCRR.style.color = ARA || ''; };
+const AAARC = (CCAC) => { CRCA.textContent = CCAC; CRRC.hidden = false; };
+const CACR = (CCCA) => { CRRA = CCCA; if (CRRR) Atomics.store(CRRR, 0, CCCA); };
+const ACRA = {
+Element: null, Context: null, Gain: null, Url: '', Wanted: false,
+Prepare: function (CRC) {
+try {
+this.Url = URL.createObjectURL(CRC);
+this.Element = new Audio(this.Url); this.Element.loop = true; this.Element.preload = 'auto';
+this.Context = new AudioContext(); this.Gain = this.Context.createGain(); this.Gain.gain.value = 0.8;
+this.Context.createMediaElementSource(this.Element).connect(this.Gain); this.Gain.connect(this.Context.destination);
+this.Wanted = true;
+} catch (CRR) { this.Wanted = false; }
+},
+Play: function () {
+if (!this.Wanted || !this.Element || !this.Element.paused) return;
+this.Context.resume().catch(() => {});
+this.Element.play().catch(() => {});
+},
+Fade: function (CACA) {
+if (!this.Wanted) return;
+this.Wanted = false;
+const RARR = this.Context.currentTime;
+this.Gain.gain.setValueAtTime(this.Gain.gain.value, RARR); this.Gain.gain.linearRampToValueAtTime(0, RARR + CACA);
+setTimeout(() => { this.Element.pause(); this.Context.close().catch(() => {}); URL.revokeObjectURL(this.Url); }, CACA * 1000 + 100);
+},
+};
+addEventListener('pointerdown', () => ACRA.Play(), { capture: true });
+const CACC = (RCRR, CC) => {
+RCAC.textContent = RCRR; RCAC.hidden = !RCRR;
+CR.textContent = '';
+R = CC;
+for (const CAA of CC) {
+const RRC = document.createElement('button'), RAAC = document.createElement('span'), AAR = document.createElement('i');
+RAAC.textContent = CAA.Text; AAR.className = 'key'; AAR.textContent = CAA.Key;
+RRC.append(RAAC, AAR);
+RRC.addEventListener('click', () => { ACRA.Play(); CAA.Run(); });
+CR.append(RRC);
+}
+RCAR.hidden = false;
+};
+const ARAA = () => { R = []; RCAR.hidden = true; };
+addEventListener('keydown', (RCAA) => {
+ACRA.Play();
+if (!R.length || RCAA.ctrlKey || RCAA.altKey || RCAA.metaKey) return;
+const CAA = R.find((AAA) => AAA.Code.includes(RCAA.code));
+if (CAA) { RCAA.preventDefault(); RCAA.stopImmediatePropagation(); CAA.Run(); }
+}, { capture: true });
+const AR = (RCRR, RRRA) => new Promise((RCCC) => {
+CRRC.hidden = true;
+CACC(RCRR, RRRA.map((RRAC) => ({ Text: RRAC.Text, Key: RRAC.Key, Code: RRAC.Code, Run: () => { ARAA(); RCCC(RRAC.Value); } })));
+});
+new BroadcastChannel('game-progress').onmessage = (Event) => {
+const ACCA = Event.data;
+ARCC = performance.now();
+if (ACCA.dl) { RAA += ACCA.dl; return; }
+if (ACCA.lines) return;
+if (ACCA.gfx !== undefined) { ARRRC = ACCA.gfx; ARRRA(); if (!ARRCA) ARRCA = setTimeout(() => { ARRAC.hidden = true; }, 900000); }
+if (ACCA.gpuLost) { ARCRR.textContent = 'The graphics device was lost (' + ACCA.gpuLost + '): the screen will stay black. Reload the page.'; ARCRR.style.color = '#f66'; ARCRR.dataset.error = ''; return; }
+if (ACCA.error) { RARA(ACCA.error, '#e66'); return; }
+if (ACCA.choice) CAAR();
+if (ACCA.commit) CAAA();
+if (ACCA.pct > CCAR) { CCAR = ACCA.pct; if (ACCA.pct >= 72 && AAACA < 0) AAACA = RAA; }
+if (ACCA.compiling !== undefined) CCAR = Math.max(CCAR, 99);
+if (ACCA.world) {
+AAAC = true;
+RARA('click the game to capture the mouse (Esc releases it, Shift+P switches keyboard mode)');
+setTimeout(() => { if (ARCRR.textContent.startsWith('click the game')) RARA(''); }, 15000);
 }
 };
 setInterval(() => {
-if (RAAC || !CRAC) return;
-const AARRR = (performance.now() - CARA) / 1000;
-if (AARRR > 30) {
-CAAC.textContent = 'No progress for ' + (AARRR | 0) + ' s' + (CARR ? ' (last step: ' + CARR + ')' : '') + ': the device may be out of memory. Close other tabs, or reload.';
-CAAC.style.color = '#e96';
-} else CAAC.style.color = '';
+if (AAAC || !ACAA) return;
+if (R.length) { ARCC = performance.now(); return; }
+const RCRC = (performance.now() - ARCC) / 1000;
+if (RCRC > 30) { RARA('No progress for ' + (RCRC | 0) + ' s: the device may be out of memory. Close other tabs, or reload.', '#e96'); CRAC = true; }
+else if (CRAC) { RARA(''); CRAC = false; }
 }, 2000);
-const ARCRC = setInterval(() => {
-if (!CRAC) return;
-if (ACRAA >= 0 && !RAAC) ARCAA = Math.max(ARCAA, 72 + 26 * Math.min(1, (AARC - ACRAA) / RAA));
-const CCC = RAAC ? 100 : Math.min(99, ARCAA + 6);
-const RRAR = RAAC ? 100 : (ARARR < ARCAA ? ARCAA : CCC);
-ARARR += (RRAR - ARARR) * (RRAR === ARCAA || RAAC ? 0.12 : 0.004);
-AAACR.textContent = Math.round(ARARR) + '%';
-if (RAAC && ARARR > 99.5) { CRRA.classList.add('done'); setTimeout(() => { CRRA.remove(); ARRAC(); }, 1000); clearInterval(ARCRC); }
+const RRCR = setInterval(() => {
+if (!ACAA) return;
+RRCA.hidden = false;
+if (AAACA >= 0 && !AAAC) CCAR = Math.max(CCAR, 72 + 26 * Math.min(1, (RAA - AAACA) / AAACR));
+const AAR = AAAC ? 100 : Math.min(99, CCAR + 6);
+const AARA = AAAC ? 100 : (CRAA < CCAR ? CCAR : AAR);
+CRAA += (AARA - CRAA) * (AARA === CCAR || AAAC ? 0.12 : 0.004);
+RRCA.textContent = Math.round(CRAA) + '%';
+if (AAAC && CRAA > 99.5) { ARAA(); ACAC.classList.add('done'); ACRA.Fade(0.8); setTimeout(() => { ACAC.remove(); RARCA(); }, 1000); clearInterval(RRCR); }
 }, 50);
-window.addEventListener('gtav-loading', () => { CRAC = true; CARA = performance.now(); });
-}
-let ARRC = null;
-const AAC = [['low', 'Low (960x540)'], ['tiny', 'Lowest (640x360)'], ['mid', 'Medium (75%)'], ['native', 'Full']];
-const ACCA = () => new Promise((AACRR) => {
-const CRCA = document.getElementById('menu'), AAACC = document.getElementById('pick'), ARACA = document.getElementById('size-button'), ACAA = document.getElementById('erase');
-const RCRC = document.getElementById('folder'), CAAC = document.getElementById('label'), CRCC = document.getElementById('mode');
-let ARAC = false, AACAA = null, CRR = false;
-const AACCA = (ARCAC) => { CAAC.textContent = ARCAC; };
-const ARAAC = () => { if (ARAC) return; CRCA.hidden = false; CRCC.hidden = true; if (CAAC.textContent === 'Looking for the game data...') AACCA('Select the folder that contains GTAV.html and Source'); };
-const ARARA = () => { document.getElementById('size-text').textContent = 'Picture Size: ' + AAC.find((ACRAR) => ACRAR[0] === AARAA)[1]; };
-const AACA = () => new Promise((CCCR) => {
-try { const CCCC = indexedDB.open('gtav-folder', 1); CCCC.onupgradeneeded = () => CCCC.result.createObjectStore('handles'); CCCC.onsuccess = () => CCCR(CCCC.result); CCCC.onerror = () => CCCR(null); } catch (ARRA) { CCCR(null); }
+window.addEventListener('gtav-loading', () => { ACAA = true; ARCC = performance.now(); });
+let AACCC = null;
+const CCCR = async () => true;
+const CCR = () => new Promise((RCCC) => {
+const ARRA = document.getElementById('folder');
+let RRA = false, RCCA = null, CA = false;
+const AC = () => { if (RRA) return; CRRC.hidden = true; CACC('', [{ Text: 'Select Source Folder', Key: 'Enter', Code: ['Enter', 'NumpadEnter'], Run: AAC }]); };
+const RRAR = () => new Promise((RACC) => {
+try { const RRAA = indexedDB.open('gtav-folder', 1); RRAA.onupgradeneeded = () => RRAA.result.createObjectStore('handles'); RRAA.onsuccess = () => RACC(RRAA.result); RRAA.onerror = () => RACC(null); } catch (CRR) { RACC(null); }
 });
-const CRAR = async () => {
-const AACR = await AACA();
-if (!AACR) return null;
-return new Promise((CCCR) => { const AACAC = AACR.transaction('handles').objectStore('handles').get('folder'); AACAC.onsuccess = () => CCCR(AACAC.result || null); AACAC.onerror = () => CCCR(null); });
+const ACAR = async () => {
+const RAR = await RRAR();
+if (!RAR) return null;
+return new Promise((RACC) => { const RCCR = RAR.transaction('handles').objectStore('handles').get('folder'); RCCR.onsuccess = () => RACC(RCCR.result || null); RCCR.onerror = () => RACC(null); });
 };
-const AACRC = async (RRRC) => {
-const AACR = await AACA();
-if (AACR) await new Promise((CCCR) => { const ARCCC = AACR.transaction('handles', 'readwrite'); ARCCC.objectStore('handles').put(RRRC, 'folder'); ARCCC.oncomplete = CCCR; ARCCC.onerror = CCCR; });
+const CARC = async (AACR) => {
+const RAR = await RRAR();
+if (RAR) await new Promise((RACC) => { const CCRA = RAR.transaction('handles', 'readwrite'); CCRA.objectStore('handles').put(AACR, 'folder'); CCRA.oncomplete = RACC; CCRA.onerror = RACC; });
 };
-const ACARA = async (ARAR, AARAC, AAAAR) => {
-const ACRC = [], ACCC = [];
-for await (const ARCC of ARAR.values()) (ARCC.kind === 'file' ? ACRC : ACCC).push(ARCC);
-for (let RCAR = 0; RCAR < ACRC.length; RCAR += 64) {
-const CAA = await Promise.all(ACRC.slice(RCAR, RCAR + 64).map((ACRA) => ACRA.getFile()));
-CAA.forEach((ACRR, CAAA) => AAAAR.push([AARAC + ACRC[RCAR + CAAA].name, ACRR]));
+const AAAAR = async (RAC, RRCC, RRRR) => {
+const CCA = [], CCC = [];
+for await (const CAA of RAC.values()) (CAA.kind === 'file' ? CCA : CCC).push(CAA);
+for (let ARAR = 0; ARAR < CCA.length; ARAR += 64) {
+const RC = await Promise.all(CCA.slice(ARAR, ARAR + 64).map((ARRR) => ARRR.getFile()));
+RC.forEach((ARRR, RACR) => RRRR.push([RRCC + CCA[ARAR + RACR].name, ARRR]));
 }
-for (const ARRRC of ACCC) await ACARA(ARRRC, AARAC + ARRRC.name + '/', AAAAR);
-return AAAAR;
+for (const CRCR of CCC) await AAAAR(CRCR, RRCC + CRCR.name + '/', RRRR);
+return RRRR;
 };
-const RRA = (ARCR) => {
-const ACARC = ARCR.find((ARRA) => ARRA[0].endsWith('Engine/Game.wasm'));
-const CRCR = ARCR.find((ARRA) => ARRA[0].endsWith('x64/metadata.dat'));
-if (!ACARC) { AACCA('That is not the game folder: pick the folder that contains GTAV.html and Source.'); ARAAC(); return false; }
-if (!CRCR) { AACCA('The game data was not found: put your data folder at Source/Data, then pick the folder again.'); ARAAC(); return false; }
-ARAC = true;
-CRCA.hidden = true; CRCC.hidden = false;
-document.getElementById('pct').hidden = false;
-AACCA('Starting...');
-AACRR({ entries: ARCR, source: ACARC[0].slice(0, ACARC[0].length - 'Engine/Game.wasm'.length), data: CRCR[0].slice(0, CRCR[0].length - 'x64/metadata.dat'.length) });
+const A = (RCC) => {
+const AAAAC = RCC.find((ARRR) => ARRR[0].endsWith('Engine/Game.wasm'));
+const ACCR = RCC.find((ARRR) => ARRR[0].endsWith('x64/metadata.dat'));
+if (!AAAAC) { RARA('That is not the game folder: pick the folder that contains GTAV.html and Source.', '#e96'); AC(); return false; }
+if (!ACCR) { RARA('The game data was not found: put your data folder at Source/Data, then pick the folder again.', '#e96'); AC(); return false; }
+RRA = true; ARAA(); RARA('');
+const CRAR = AAAAC[0].slice(0, AAAAC[0].length - 'Engine/Game.wasm'.length);
+const RAAR = RCC.find((ARRR) => ARRR[0] === CRAR + 'Assets/Homemade.mp3');
+if (RAAR && !RA) ACRA.Prepare(RAAR[1]);
+RCCC({ entries: RCC, source: CRAR, data: ACCR[0].slice(0, ACCR[0].length - 'x64/metadata.dat'.length) });
 return true;
 };
-const ARRCC = async (RRRC) => {
-AACCA('Reading the game folder...');
-const ARCR = await ACARA(RRRC, '', []);
-if (RRA(ARCR)) { try { await AACRC(RRRC); } catch (ARRA) { /* not remembered */ } }
+const CCAA = async (AACR) => {
+const RCC = await AAAAR(AACR, '', []);
+if (A(RCC)) { try { await CARC(AACR); } catch (CRR) { /* not remembered */ } }
 };
-const AAAR = async () => {
-if (CRR || ARAC) return;
-CRR = true;
+const AAC = async () => {
+if (CA || RRA) return;
+CA = true;
 try {
-if (AACAA && (await AACAA.requestPermission({ mode: 'read' })) === 'granted') await ARRCC(AACAA);
-else if (window.showDirectoryPicker) await ARRCC(await ARAAR({ mode: 'read', id: 'gtav' }));
-else RCRC.click();
-} catch (ARRA) { if (ARRA.name !== 'AbortError') { AACCA('Pick the folder that contains GTAV.html and Source'); ARAAC(); RCRC.click(); } }
-CRR = false;
+if (RCCA && (await RCCA.requestPermission({ mode: 'read' })) === 'granted') await CCAA(RCCA);
+else if (window.showDirectoryPicker) await CCAA(await RARAA({ mode: 'read', id: 'gtav' }));
+else ARRA.click();
+} catch (CRR) { if (CRR.name !== 'AbortError') { RARA('Pick the folder that contains GTAV.html and Source', '#e96'); AC(); ARRA.click(); } }
+CA = false;
 };
-RCRC.addEventListener('change', () => {
-const ARCR = [];
-for (const ACRA of RCRC.files) { const AAARC = ACRA.webkitRelativePath.split('/'); AAARC.shift(); ARCR.push([AAARC.join('/'), ACRA]); }
-RRA(ARCR);
+ARRA.addEventListener('change', () => {
+const RCC = [];
+for (const ARRR of ARRA.files) { const RRRC = ARRR.webkitRelativePath.split('/'); RRRC.shift(); RCC.push([RRRC.join('/'), ARRR]); }
+A(RCC);
 });
-const AARR = () => { AARAA = AAC[(AAC.findIndex((ACRAR) => ACRAR[0] === AARAA) + 1) % AAC.length][0]; ARARA(); };
-const ACACC = () => {
-if (!confirm('Erase your saved progress and settings from this browser? This cannot be undone.')) return;
-const CCCC = indexedDB.open('gta5-userdata', 1);
-CCCC.onsuccess = () => { const ARCCC = CCCC.result.transaction('files', 'readwrite'); ARCCC.objectStore('files').clear(); ARCCC.oncomplete = () => { CCCC.result.close(); ACAA.hidden = true; }; };
-};
-AAACC.addEventListener('click', AAAR);
-ARACA.addEventListener('click', AARR);
-ACAA.addEventListener('click', ACACC);
-addEventListener('keydown', (ARRA) => {
-if (ARAC || CRCA.hidden || ARRA.ctrlKey || ARRA.altKey || ARRA.metaKey) return;
-if (ARRA.code === 'Enter' || ARRA.code === 'NumpadEnter') { ARRA.preventDefault(); ARRA.stopImmediatePropagation(); AAAR(); }
-else if (ARRA.code === 'KeyS') { ARRA.preventDefault(); ARRA.stopImmediatePropagation(); AARR(); }
-else if (ARRA.code === 'KeyE' && !ACAA.hidden) { ARRA.preventDefault(); ARRA.stopImmediatePropagation(); ACACC(); }
-}, { capture: true });
-(async () => {
-let ACACA = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency || 4) <= 2;
-try { const RAC = await navigator.gpu.requestAdapter(); const RCRA = RAC.info || {}; if (new RegExp('arm|qualcomm|mali|adreno|bifrost|valhall|imagination|powervr|swiftshader|llvmpipe', 'i').test([RCRA.vendor, RCRA.architecture, RCRA.description].join(' '))) ACACA = true; } catch (ARRA) { /* no WebGPU */ }
-AARAA = ACACA ? 'low' : 'native';
-ARARA();
-})();
+setTimeout(AC, 10000);
 (async () => {
 try {
-const CCCC = indexedDB.open('gta5-userdata', 1);
-CCCC.onupgradeneeded = () => CCCC.result.createObjectStore('files');
-CCCC.onsuccess = () => {
-const CAAR = [];
-const ARCCC = CCCC.result.transaction('files');
-ARCCC.objectStore('files').openKeyCursor().onsuccess = (ARRA) => { const AARA = ARRA.target.result; if (AARA) { CAAR.push(AARA.key); AARA.continue(); } };
-ARCCC.oncomplete = () => { CCCC.result.close(); ACAA.hidden = !CAAR.some((CAAA) => CAAA.includes('SGTA') || CAAA.includes('Profiles')); };
-};
-} catch (ARRA) { /* no storage */ }
-})();
-setTimeout(ARAAC, 10000);
-(async () => {
-try {
-AACAA = await CRAR();
-if (AACAA && (await AACAA.queryPermission({ mode: 'read' })) === 'granted') await ARRCC(AACAA);
-else { if (AACAA) AACCA('Allow access to your game folder to continue'); ARAAC(); }
-} catch (ARRA) { AACAA = null; ARAAC(); }
+RCCA = await ACAR();
+if (RCCA && (await RCCA.queryPermission({ mode: 'read' })) === 'granted') await CCAA(RCCA);
+else { if (RCCA) RARA('Allow access to your game folder to continue', '#e96'); AC(); }
+} catch (CRR) { RCCA = null; AC(); }
 })();
 });
-const ACARR = () => {
-if (AARAA === 'low') return [960, 540];
-if (AARAA === 'tiny') return [640, 360];
-const AACCR = AARAA === 'mid' ? 0.75 : 1;
-let ACAAC = innerWidth * devicePixelRatio * AACCR, RRRR = innerHeight * devicePixelRatio * AACCR;
-const CAAA = Math.min(1, 2560 / ACAAC, 1440 / RRRR);
-ACAAC *= CAAA; RRRR *= CAAA;
-return [Math.max(320, Math.round(ACAAC / 2) * 2), Math.max(240, Math.round(RRRR / 2) * 2)];
+(async () => {
+AAARA = (navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency || 4) <= 2;
+try { const C = await navigator.gpu.requestAdapter(); const ARAC = C.info || {}; if (new RegExp('arm|qualcomm|mali|adreno|bifrost|valhall|imagination|powervr|swiftshader|llvmpipe', 'i').test([ARAC.vendor, ARAC.architecture, ARAC.description].join(' '))) AAARA = true; } catch (CRR) { /* no WebGPU */ }
+})();
+const AACC = () => new Promise((RACC) => {
+try {
+const RRAA = indexedDB.open('gta5-userdata', 1);
+RRAA.onupgradeneeded = () => RRAA.result.createObjectStore('files');
+RRAA.onerror = () => RACC(false);
+RRAA.onsuccess = () => {
+const ARCA = [], CCRA = RRAA.result.transaction('files');
+CCRA.objectStore('files').openKeyCursor().onsuccess = (Event) => { const ARC = Event.target.result; if (ARC) { ARCA.push(ARC.key); ARC.continue(); } };
+CCRA.oncomplete = () => { RRAA.result.close(); RACC(ARCA.some((ARRC) => ARRC.includes('SGTA') || ARRC.includes('Profiles'))); };
 };
-const CACA = async (RAAA) => {
-const ARCAC = async (CCAR) => { const ARRA = RAAA.entries.find((ACRAR) => ACRAR[0] === RAAA.source + CCAR); if (!ARRA) throw new Error('missing ' + CCAR); return ARRA[1].text(); };
-const ACRC = new Map();
-const RCAC = JSON.parse(await ARCAC('Logic/Index.json'));
-for (const [AARCR, ACRA] of RAAA.entries) {
-if (AARCR.startsWith(RAAA.data)) { const RCRR = AARCR.slice(RAAA.data.length); if (RCRR !== 'manifest.json' && RCRR !== 'bootset.json') ACRC.set('data/' + RCRR, ACRA); }
-else if (AARCR === RAAA.source + 'Engine/Game.wasm') ACRC.set('b/8b0b5899ed/game.wasm', ACRA);
-else if (AARCR.startsWith(RAAA.source + 'Textures/') && (AARCR.endsWith('/Index.json') || (AARCR.includes('/Pack') && AARCR.endsWith('.bin')))) ACRC.set('textures/' + AARCR.slice(RAAA.source.length + 9).toLowerCase(), ACRA);
-else if (AARCR === RAAA.source + 'Logic/Manifest.json') ACRC.set('data/manifest.json', ACRA);
-else if (AARCR === RAAA.source + 'Logic/Prefetch.json') ACRC.set('data/bootset.json', ACRA);
-else if (AARCR.startsWith(RAAA.source + 'Shaders/') && RCAC.shaders[AARCR.slice(RAAA.source.length + 'Shaders/'.length)]) ACRC.set('b/8b0b5899ed/shaders/' + RCAC.shaders[AARCR.slice(RAAA.source.length + 'Shaders/'.length)], ACRA);
+} catch (CRR) { RACC(false); }
+});
+const CAR = () => new Promise((RACC) => {
+const RRAA = indexedDB.open('gta5-userdata', 1);
+RRAA.onerror = () => RACC();
+RRAA.onsuccess = () => { const CCRA = RRAA.result.transaction('files', 'readwrite'); CCRA.objectStore('files').clear(); CCRA.oncomplete = () => { RRAA.result.close(); RACC(); }; };
+});
+const RACA = () => CACC('', [{ Text: 'Erase Saved Data', Key: 'E', Code: ['KeyE'], Run: ARR }]);
+const ARR = () => CACC('Confirm Selection', [
+{ Text: 'Cancel', Key: 'Backspace', Code: ['Backspace'], Run: RACA },
+{ Text: 'Delete', Key: 'Enter', Code: ['Enter', 'NumpadEnter'], Run: async () => { ARAA(); await CAR(); location.reload(); } },
+]);
+const CAAC = async () => {
+AAARC('Verifying Server');
+await Promise.all([CCCR(), AAAAA(700)]);
+const AAAA = await CCR();
+const RCA = RA ? 'Fps' : await AR('Select Engine Mode', [
+{ Text: 'FPS Optimized', Key: 'S', Code: ['KeyS'], Value: 'Fps' },
+{ Text: 'Graphics Optimized', Key: 'X', Code: ['KeyX'], Value: 'Graphics' },
+]);
+ACCRC = RCA === 'Fps' ? (AAARA ? 'low' : 'native') : (AAARA ? 'mid' : 'native');
+AAARC('Starting Engine');
+await ACARC(AAAA, RCA);
+AAARC('Loading Engine');
+if (!RA) await RCR;
+const AAAR = RA ? 'Story' : await AR('Select Game Mode', [
+{ Text: 'Story Mode', Key: 'S', Code: ['KeyS'], Value: 'Story' },
+{ Text: 'Sandbox Mode', Key: 'X', Code: ['KeyX'], Value: 'Sandbox' },
+]);
+CACR(AAAR === 'Story' ? 1 : 2);
+AAARC('Starting ' + AAAR + ' Mode');
+await Promise.race([ACCC, AAAAA(15000)]);
+AAARC('Loading ' + AAAR + ' Mode');
+if (AAAR === 'Story' && !RA && (await AACC())) RACA();
+};
+const RRAAR = () => {
+if (ACCRC === 'low') return [960, 540];
+if (ACCRC === 'tiny') return [640, 360];
+const RAACA = ACCRC === 'mid' ? 0.75 : 1;
+let RRAAA = innerWidth * devicePixelRatio * RAACA, ARCAA = innerHeight * devicePixelRatio * RAACA;
+const ACAAC = Math.min(1, 2560 / RRAAA, 1440 / ARCAA);
+RRAAA *= ACAAC; ARCAA *= ACAAC;
+return [Math.max(320, Math.round(RRAAA / 2) * 2), Math.max(240, Math.round(ARCAA / 2) * 2)];
+};
+const ACARC = async (ARACR, ARAAA) => {
+const RACAC = async (ACRRA) => { const AACCA = ARACR.entries.find((RRARA) => RRARA[0] === ARACR.source + ACRRA); if (!AACCA) throw new Error('missing ' + ACRRA); return AACCA[1].text(); };
+const ARARC = new Map();
+const ARCCA = JSON.parse(await RACAC('Logic/Index.json'));
+for (const [RAAAR, ARARR] of ARACR.entries) {
+if (RAAAR.startsWith(ARACR.data)) { const ARCCR = RAAAR.slice(ARACR.data.length); if (ARCCR !== 'manifest.json' && ARCCR !== 'bootset.json') ARARC.set('data/' + ARCCR, ARARR); }
+else if (RAAAR === ARACR.source + 'Engine/Game.wasm') ARARC.set('b/8b0b5899ed/game.wasm', ARARR);
+else if (RAAAR.startsWith(ARACR.source + 'Textures/') && (RAAAR.endsWith('/Index.json') || (RAAAR.includes('/Pack') && RAAAR.endsWith('.bin')))) ARARC.set('textures/' + RAAAR.slice(ARACR.source.length + 9).toLowerCase(), ARARR);
+else if (RAAAR === ARACR.source + 'Logic/Manifest.json') ARARC.set('data/manifest.json', ARARR);
+else if (RAAAR === ARACR.source + 'Logic/Prefetch.json') ARARC.set('data/bootset.json', ARARR);
+else if (RAAAR.startsWith(ARACR.source + 'Shaders/') && ARCCA.shaders[RAAAR.slice(ARACR.source.length + 'Shaders/'.length)]) ARARC.set('b/8b0b5899ed/shaders/' + ARCCA.shaders[RAAAR.slice(ARACR.source.length + 'Shaders/'.length)], ARARR);
 }
-const [ARCA, RRRA, RARA] = await Promise.all([ARCAC('Logic/Engine.js'), ARCAC('Logic/Graphics.js'), ARCAC('Engine/Game.js')]);
-ARRAR = ACARR();
-const CAR = (ARACC) => URL.createObjectURL(new Blob([ARACC], { type: 'text/javascript' }));
-const AAAA = new MessageChannel();
-const CCCA = CCR.transferControlToOffscreen();
-const RRAC = new Worker(CAR(RRRA));
-RRAC.postMessage({ init: true, canvas: CCCA, files: ACRC, port: AAAA.port2 }, [CCCA, AAAA.port2]);
-ARRC = new Worker(CAR(ARCA));
-ARRC.onmessage = (ACAR) => {
-const CRRC = ACAR.data;
-if (CRRC.status !== undefined) { RACR = CRRC.status; RACA(); }
-if (CRRC.input) RCCR(CRRC.input.block);
-if (CRRC.inputTail !== undefined && RCCA) Atomics.store(RCCA, 9, CRRC.inputTail);
+const [ARAAR, ARRCC, ARRAA] = await Promise.all([RACAC('Logic/Engine.js'), RACAC('Logic/Graphics.js'), RACAC('Engine/Game.js')]);
+RARRC = RRAAR();
+const AARRR = (RARRA) => URL.createObjectURL(new Blob([RARRA], { type: 'text/javascript' }));
+const AACAR = new MessageChannel();
+const ACRCC = AACAA.transferControlToOffscreen();
+const ARRCR = new Worker(AARRR(ARRCC));
+ARRCR.postMessage({ init: true, canvas: ACRCC, files: ARARC, port: AACAR.port2 }, [ACRCC, AACAR.port2]);
+AACCC = new Worker(AARRR(ARAAR));
+AACCC.onmessage = (ARAAC) => {
+const ACRAR = ARAAC.data;
+if (ACRAR.status !== undefined) { ARRRR = ACRAR.status; ARRRA(); }
+if (ACRAR.input) ACAAA(ACRAR.input.block);
+if (ACRAR.inputTail !== undefined && ARCCC) Atomics.store(ARCCC, 9, ACRAR.inputTail);
 };
-ARRC.onerror = (ARRA) => { RCAA.textContent = 'worker error: ' + ARRA.message; RCAA.dataset.error = ''; };
-ARRC.postMessage({
-base: '', files: ACRC, game: RARA, gpuPort: AAAA.port1, cores: 2, lowMemory: true, noStore: true,
-args: AR.concat(['-width=' + ARRAR[0], '-height=' + ARRAR[1]]),
-}, [AAAA.port1]);
+AACCC.onerror = (AACCA) => { ARCRR.textContent = 'worker error: ' + AACCA.message; ARCRR.dataset.error = ''; };
+AACCC.postMessage({
+base: '', files: ARARC, game: ARRAA, gpuPort: AACAR.port1, cores: 2, lowMemory: true, noStore: true,
+args: (ARAAA === 'Graphics' ? RRR.filter((AA) => !RCRA.some((RAAC) => AA.startsWith(RAAC + '='))).concat(AAARA ? AARR.map((AA) => AA === '-textureQuality=2' ? '-textureQuality=1' : AA) : AARR) : RRR).concat(['-width=' + RARRC[0], '-height=' + RARRC[1]]),
+}, [AACAR.port1]);
 window.dispatchEvent(new Event('gtav-loading'));
 };
-const ACR = {
+const CCRC = {
 Backspace: 0x08, Tab: 0x09, Enter: 0x0D, NumpadEnter: 0xFD, Pause: 0x13, CapsLock: 0x14, Escape: 0x1B, Space: 0x20, PageUp: 0x21, PageDown: 0x22,
 End: 0x23, Home: 0x24, ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, PrintScreen: 0x2C, Insert: 0x2D, Delete: 0x2E,
 MetaLeft: 0x14, MetaRight: 0x14, OSLeft: 0x14, OSRight: 0x14, ContextMenu: 0x5D, NumpadMultiply: 0x6A, NumpadAdd: 0x6B, NumpadSubtract: 0x6D, NumpadDecimal: 0x6E, NumpadDivide: 0x6F,
@@ -359,104 +431,103 @@ NumLock: 0x90, ScrollLock: 0x91, ShiftLeft: 0xA0, ShiftRight: 0xA1, ControlLeft:
 Semicolon: 0xBA, Equal: 0xBB, Comma: 0xBC, Minus: 0xBD, Period: 0xBE, Slash: 0xBF, Backquote: 0xC0, BracketLeft: 0xDB, Backslash: 0xDC, BracketRight: 0xDD,
 Quote: 0xDE, IntlBackslash: 0xE2,
 };
-for (let RCAR = 0; RCAR < 10; RCAR++) { ACR['Digit' + RCAR] = 0x30 + RCAR; ACR['Numpad' + RCAR] = 0x60 + RCAR; }
-for (let RCAR = 0; RCAR < 26; RCAR++) ACR['Key' + String.fromCharCode(65 + RCAR)] = 0x41 + RCAR;
-for (let RCAR = 1; RCAR <= 24; RCAR++) ACR['F' + RCAR] = 0x6F + RCAR;
-let RCCA = null;
-const RCCR = (CAC) => {
-const CRA = new ArrayBuffer(448);
-RCCA = new Int32Array(CRA, 256, 10);
-const RRC = new Int32Array(CRA);
-let CARC = null;
+for (let ARCRC = 0; ARCRC < 10; ARCRC++) { CCRC['Digit' + ARCRC] = 0x30 + ARCRC; CCRC['Numpad' + ARCRC] = 0x60 + ARCRC; }
+for (let ARCRC = 0; ARCRC < 26; ARCRC++) CCRC['Key' + String.fromCharCode(65 + ARCRC)] = 0x41 + ARCRC;
+for (let ARCRC = 1; ARCRC <= 24; ARCRC++) CCRC['F' + ARCRC] = 0x6F + ARCRC;
+let ARCCC = null;
+const ACAAA = (AARRC) => {
+const AARCA = new ArrayBuffer(448);
+ARCCC = new Int32Array(AARCA, 256, 10);
+const AARAA = new Int32Array(AARCA);
+let ACARR = null;
 setInterval(() => {
-const CCRC = RRC.slice();
-if (!CARC || CCRC.some((ACAAA, RCAR) => ACAAA !== CARC[RCAR])) { CARC = CCRC; ARRC.postMessage({ inputSnap: CRA.slice(0) }); }
+const ACRCR = AARAA.slice();
+if (!ACARR || ACRCR.some((RACCR, ARCRC) => RACCR !== ACARR[ARCRC])) { ACARR = ACRCR; AACCC.postMessage({ inputSnap: AARCA.slice(0) }); }
 }, 8);
-const CAAR = new Uint8Array(CRA, 0, 256);
-const ACAAC = RCCA;
-const ACA = new Uint16Array(CRA, 256 + 40, 64);
-const CR = 0, CC = 1, R = 2, C = 3, AA = 4, A = 5, RA = 6, CA = 7, RC = 8, ARC = 9;
-let ACC = ARRAR[0], RR = ARRAR[1];
-const ACAC = new Int32Array(CRA, 424, 4);
-Atomics.store(new Int32Array(CRA, 440, 1), 0, ARR);
-Atomics.store(ACAC, 2, ACC); Atomics.store(ACAC, 3, RR);
-let AACRA = 0;
+const ACARA = new Uint8Array(AARCA, 0, 256);
+const RRAAA = ARCCC;
+const CCRR = new Uint16Array(AARCA, 256 + 40, 64);
+const ACRR = 0, ACRC = 1, ACA = 2, ACR = 3, ACC = 4, RR = 5, CRA = 6, ARCR = 7, AACA = 8, CRCC = 9;
+let CCCC = RARRC[0], AARC = RARRC[1];
+const ARARA = new Int32Array(AARCA, 424, 4);
+CRRR = new Int32Array(AARCA, 440, 1); Atomics.store(CRRR, 0, CRRA);
+Atomics.store(ARARA, 2, CCCC); Atomics.store(ARARA, 3, AARC);
+let RAARC = 0;
 addEventListener('resize', () => {
-clearTimeout(AACRA);
-AACRA = setTimeout(() => {
-const ARARC = ACARR();
-if (ARARC[0] === ACC && ARARC[1] === RR) return;
-ACC = ARARC[0]; RR = ARARC[1];
-Atomics.store(ACAC, 2, ACC); Atomics.store(ACAC, 3, RR);
+clearTimeout(RAARC);
+RAARC = setTimeout(() => {
+const RARAR = RRAAR();
+if (RARAR[0] === CCCC && RARAR[1] === AARC) return;
+CCCC = RARAR[0]; AARC = RARAR[1];
+Atomics.store(ARARA, 2, CCCC); Atomics.store(ARARA, 3, AARC);
 }, 150);
 });
-Atomics.store(ACAAC, RA, document.hasFocus() ? 1 : 0);
-Atomics.store(ACAAC, CR, ACC >> 1);
-Atomics.store(ACAAC, CC, RR >> 1);
-const AAACA = (ARRA) => ARRA.code === 'F12' || ARRA.code === 'F11' || (ARRA.ctrlKey && ARRA.shiftKey && (ARRA.code === 'KeyI' || ARRA.code === 'KeyJ')) || ARRA.code === 'F5';
-const AC = { KeyI: 'Numpad8', KeyK: 'Numpad2', KeyJ: 'Numpad4', KeyL: 'Numpad6', KeyU: 'Numpad7', KeyO: 'Numpad9' };
-const RRCR = new Set();
-const ARRCA = () => { for (const [from, ARCCA] of Object.entries(AC)) Atomics.store(CAAR, ACR[ARCCA], RRCR.has(from) || RRCR.has(ARCCA) ? 0x80 : 0); };
-addEventListener('keydown', (ARRA) => {
-if (AAACA(ARRA)) return;
-ARRA.preventDefault();
-const ACAAR = ACR[ARRA.code] || (ARRA.key === 'Meta' || ARRA.key === 'OS' ? 0x14 : 0);
-if (ACAAR) Atomics.store(CAAR, ACAAR, 0x80);
-RRCR.add(ARRA.code); ARRCA();
-if (ARRA.key.length === 1 && !ARRA.ctrlKey && !ARRA.metaKey) {
-const RRCA = Atomics.load(ACAAC, RC);
-if (((RRCA - Atomics.load(ACAAC, ARC)) >>> 0) < 64) { ACA[RRCA & 63] = ARRA.key.charCodeAt(0); Atomics.store(ACAAC, RC, (RRCA + 1) | 0); }
-} else if (ARRA.code === 'Backspace' || ARRA.code === 'Enter') {
-const RRCA = Atomics.load(ACAAC, RC);
-if (((RRCA - Atomics.load(ACAAC, ARC)) >>> 0) < 64) { ACA[RRCA & 63] = ARRA.code === 'Enter' ? 13 : 8; Atomics.store(ACAAC, RC, (RRCA + 1) | 0); }
+Atomics.store(RRAAA, CRA, document.hasFocus() ? 1 : 0);
+Atomics.store(RRAAA, ACRR, CCCC >> 1);
+Atomics.store(RRAAA, ACRC, AARC >> 1);
+const ACCRR = (AACCA) => AACCA.code === 'F12' || AACCA.code === 'F11' || (AACCA.ctrlKey && AACCA.shiftKey && (AACCA.code === 'KeyI' || AACCA.code === 'KeyJ')) || AACCA.code === 'F5';
+const CAC = { KeyI: 'Numpad8', KeyK: 'Numpad2', KeyJ: 'Numpad4', KeyL: 'Numpad6', KeyU: 'Numpad7', KeyO: 'Numpad9' };
+const ARCAC = new Set();
+const RARCC = () => { for (const [from, RACRC] of Object.entries(CAC)) Atomics.store(ACARA, CCRC[RACRC], ARCAC.has(from) || ARCAC.has(RACRC) ? 0x80 : 0); };
+addEventListener('keydown', (AACCA) => {
+if (ACCRR(AACCA)) return;
+AACCA.preventDefault();
+const RACCC = CCRC[AACCA.code] || (AACCA.key === 'Meta' || AACCA.key === 'OS' ? 0x14 : 0);
+if (RACCC) Atomics.store(ACARA, RACCC, 0x80);
+ARCAC.add(AACCA.code); RARCC();
+if (AACCA.key.length === 1 && !AACCA.ctrlKey && !AACCA.metaKey) {
+const ARCAR = Atomics.load(RRAAA, AACA);
+if (((ARCAR - Atomics.load(RRAAA, CRCC)) >>> 0) < 64) { CCRR[ARCAR & 63] = AACCA.key.charCodeAt(0); Atomics.store(RRAAA, AACA, (ARCAR + 1) | 0); }
+} else if (AACCA.code === 'Backspace' || AACCA.code === 'Enter') {
+const ARCAR = Atomics.load(RRAAA, AACA);
+if (((ARCAR - Atomics.load(RRAAA, CRCC)) >>> 0) < 64) { CCRR[ARCAR & 63] = AACCA.code === 'Enter' ? 13 : 8; Atomics.store(RRAAA, AACA, (ARCAR + 1) | 0); }
 }
 });
-addEventListener('keyup', (ARRA) => {
-if (AAACA(ARRA)) return;
-ARRA.preventDefault();
-const ACAAR = ACR[ARRA.code] || (ARRA.key === 'Meta' || ARRA.key === 'OS' ? 0x14 : 0);
-if (ACAAR) Atomics.store(CAAR, ACAAR, 0);
-RRCR.delete(ARRA.code); ARRCA();
+addEventListener('keyup', (AACCA) => {
+if (ACCRR(AACCA)) return;
+AACCA.preventDefault();
+const RACCC = CCRC[AACCA.code] || (AACCA.key === 'Meta' || AACCA.key === 'OS' ? 0x14 : 0);
+if (RACCC) Atomics.store(ACARA, RACCC, 0);
+ARCAC.delete(AACCA.code); RARCC();
 });
-const AARCC = () => { RRCR.clear(); for (let RCAR = 0; RCAR < 256; RCAR++) Atomics.store(CAAR, RCAR, 0); Atomics.store(ACAAC, A, 0); };
-addEventListener('focus', () => Atomics.store(ACAAC, RA, 1));
-addEventListener('blur', () => { Atomics.store(ACAAC, RA, 0); AARCC(); });
-const CRRR = () => document.pointerLockElement === CCR;
-CCR.addEventListener('mousedown', (ARRA) => {
-if (!CRRR()) CCR.requestPointerLock({ unadjustedMovement: true }).catch(() => CCR.requestPointerLock());
-Atomics.or(ACAAC, A, 1 << [0, 2, 1, 3, 4][ARRA.button]);
-ARRA.preventDefault();
+const RAAAC = () => { ARCAC.clear(); for (let ARCRC = 0; ARCRC < 256; ARCRC++) Atomics.store(ACARA, ARCRC, 0); Atomics.store(RRAAA, RR, 0); };
+addEventListener('focus', () => Atomics.store(RRAAA, CRA, 1));
+addEventListener('blur', () => { Atomics.store(RRAAA, CRA, 0); RAAAC(); });
+const ACRAA = () => document.pointerLockElement === AACAA;
+AACAA.addEventListener('mousedown', (AACCA) => {
+if (!ACRAA()) AACAA.requestPointerLock({ unadjustedMovement: true }).catch(() => AACAA.requestPointerLock());
+Atomics.or(RRAAA, RR, 1 << [0, 2, 1, 3, 4][AACCA.button]);
+AACCA.preventDefault();
 });
-addEventListener('mouseup', (ARRA) => { Atomics.and(ACAAC, A, ~(1 << [0, 2, 1, 3, 4][ARRA.button])); });
-addEventListener('contextmenu', (ARRA) => ARRA.preventDefault());
-document.addEventListener('pointerlockchange', () => Atomics.store(ACAAC, CA, CRRR() ? 1 : 0));
-addEventListener('mousemove', (ARRA) => {
-const AARRC = CCR.getBoundingClientRect();
-if (CRRR()) {
-Atomics.add(ACAAC, R, ARRA.movementX);
-Atomics.add(ACAAC, C, ARRA.movementY);
-Atomics.store(ACAAC, CR, Math.max(0, Math.min(ACC - 1, Atomics.load(ACAAC, CR) + ARRA.movementX)));
-Atomics.store(ACAAC, CC, Math.max(0, Math.min(RR - 1, Atomics.load(ACAAC, CC) + ARRA.movementY)));
+addEventListener('mouseup', (AACCA) => { Atomics.and(RRAAA, RR, ~(1 << [0, 2, 1, 3, 4][AACCA.button])); });
+addEventListener('contextmenu', (AACCA) => AACCA.preventDefault());
+document.addEventListener('pointerlockchange', () => Atomics.store(RRAAA, ARCR, ACRAA() ? 1 : 0));
+addEventListener('mousemove', (AACCA) => {
+const ACCCC = AACAA.getBoundingClientRect();
+if (ACRAA()) {
+Atomics.add(RRAAA, ACA, AACCA.movementX);
+Atomics.add(RRAAA, ACR, AACCA.movementY);
+Atomics.store(RRAAA, ACRR, Math.max(0, Math.min(CCCC - 1, Atomics.load(RRAAA, ACRR) + AACCA.movementX)));
+Atomics.store(RRAAA, ACRC, Math.max(0, Math.min(AARC - 1, Atomics.load(RRAAA, ACRC) + AACCA.movementY)));
 } else {
-const ACRAR = Math.max(0, Math.min(ACC - 1, Math.round((ARRA.clientX - AARRC.left) * ACC / AARRC.width)));
-const ACRRA = Math.max(0, Math.min(RR - 1, Math.round((ARRA.clientY - AARRC.top) * RR / AARRC.height)));
-Atomics.add(ACAAC, R, ACRAR - Atomics.load(ACAAC, CR));
-Atomics.add(ACAAC, C, ACRRA - Atomics.load(ACAAC, CC));
-Atomics.store(ACAAC, CR, ACRAR);
-Atomics.store(ACAAC, CC, ACRRA);
+const RRARA = Math.max(0, Math.min(CCCC - 1, Math.round((AACCA.clientX - ACCCC.left) * CCCC / ACCCC.width)));
+const RRARC = Math.max(0, Math.min(AARC - 1, Math.round((AACCA.clientY - ACCCC.top) * AARC / ACCCC.height)));
+Atomics.add(RRAAA, ACA, RRARA - Atomics.load(RRAAA, ACRR));
+Atomics.add(RRAAA, ACR, RRARC - Atomics.load(RRAAA, ACRC));
+Atomics.store(RRAAA, ACRR, RRARA);
+Atomics.store(RRAAA, ACRC, RRARC);
 }
 });
-let ACACR = 0;
-addEventListener('wheel', (ARRA) => {
-ARRA.preventDefault();
-ACACR += -ARRA.deltaY / (ARRA.deltaMode === 0 ? 100 : ARRA.deltaMode === 1 ? 3 : 1);
-const CCAA = Math.trunc(ACACR);
-if (CCAA) { ACACR -= CCAA; Atomics.add(ACAAC, AA, CCAA); }
+let RRAAC = 0;
+addEventListener('wheel', (AACCA) => {
+AACCA.preventDefault();
+RRAAC += -AACCA.deltaY / (AACCA.deltaMode === 0 ? 100 : AACCA.deltaMode === 1 ? 3 : 1);
+const ACRAC = Math.trunc(RRAAC);
+if (ACRAC) { RRAAC -= ACRAC; Atomics.add(RRAAA, ACC, ACRAC); }
 }, { passive: false });
 };
 setInterval(() => {}, 1);
-const RAAA = await ACCA();
-await CACA(RAAA);
+await CAAC();
 </script>
 </body>
 </html>
