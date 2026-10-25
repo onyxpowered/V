@@ -13,6 +13,10 @@ Open `GTAV.html` in Chrome. It runs from the file itself: no server, no flags, n
 
 The game saves into the browser's own storage, so progress comes back when you reopen the page in the same browser profile.
 
+## Saves
+
+`SaveExport.html` backs up and restores the game's saves. Open it in the same Chrome profile you play in, press "Download a backup", and keep the file `GTAVSaves.json`. "Restore a backup" puts a backup back (it replaces the saves in that browser).
+
 ## Controls
 
 Mouse and keyboard as in the PC game. I/K, J/L and U/O stand in for the numpad's aircraft pitch, roll and target keys.
