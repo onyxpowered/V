@@ -22,7 +22,8 @@ const fetch = async (url, init) => {
 	return new Response(f, { status: 200, headers: { 'Content-Length': String(f.size), 'Content-Type': mime(p) } });
 };
 const gpuFault = (e, op) => { Shard.gpuFaults = (Shard.gpuFaults || 0) + 1; if (!Shard.gpuFirstFault) Shard.gpuFirstFault = 'command ' + op + ': ' + String((e && e.message) || e).slice(0, 220); if (Shard.gpuFaults <= 5) logLine('command ' + op + ' failed (skipped): ' + ((e && e.stack) || e)); };
-const waitForData = (ms) => new Promise((res) => { const t = setTimeout(res, ms); wakeFn = () => { clearTimeout(t); res(); }; });
+let idleTotal = 0;		// ms this worker spent waiting for commands (the benchmark reads it: a worker that is mostly idle is not what limits the frame rate)
+const waitForData = (ms) => new Promise((res) => { const t0 = performance.now(), t = setTimeout(done, ms); let fin = false; function done() { if (fin) return; fin = true; idleTotal += performance.now() - t0; res(); } wakeFn = () => { clearTimeout(t); done(); }; });
 const postHeap = (m, tr) => port.postMessage(m, tr);
 let presentsDone = 0;
 let lastAckT = 0;
@@ -76,13 +77,13 @@ let bcStat = { uploads: 0, bytes: 0, copies: 0 };
 const HARVEST = globalThis.__SHARD_HARVEST | 0;
 const ASTC_OF = { true: 'astc-4x4-unorm-srgb', false: 'astc-4x4-unorm' };
 let astcIdx = null, astcFiles = [], hvChan = null, keyNum = 0, hashW = null;
-const astcStat = { textures: 0, uploads: 0, missing: 0, bytes: 0, seen: 0 };
+const astcStat = { textures: 0, uploads: 0, missing: 0, bytes: 0, seen: 0, reads: 0, waitMs: 0 };
 const frameHist = new Uint32Array(256); let frameLast = 0;		// frame times in 1 ms bins (the last bin is 255 ms and over), for the benchmark page
 function frameNote() { const t = performance.now(); if (frameLast) { const d = t - frameLast; frameHist[d >= 255 ? 255 : d | 0]++; } frameLast = t; }
 let gfxChan = null, gfxText = '', gfxT = 0;
 const gfxSay = (t, force, g) => { const n = performance.now(); if (!force && n - gfxT < 1500) return; gfxT = n; gfxText = t; try { (gfxChan || (gfxChan = new BroadcastChannel('game-progress'))).postMessage({ gfx: t, g }); } catch (e) { /* no channel */ } };
 let gfxSkip = 0, gfxSkipD = 0, gfxSkipP = 0;
-const gfxReport = (force) => (!force && performance.now() - gfxT < 1500) ? 0 : gfxSay('Textures: ' + (Shard.noBC ? 'BC decoded' : 'BC native') + ' | ASTC ' + (!device.features.has('texture-compression-astc') ? 'not offered by this GPU' : astcIdx ? astcStat.textures + ' of ' + Object.keys(astcIdx.t).length + ' pack textures in use, ' + astcStat.uploads + ' uploads, ' + astcStat.missing + ' missing' : 'no pack') + ' | GPU textures ' + (texBytesAlive / 1048576 | 0) + ' MB | skipped draws per frame ' + gfxSkip, force, { h: Array.from(frameHist), skip: gfxSkip, tex: texBytesAlive >> 20, astcN: astcStat.textures, pack: astcIdx ? 1 : 0, astc: device.features.has('texture-compression-astc') ? 1 : 0, bc: Shard.noBC ? 0 : 1, ls: adapter.limits.maxSampledTexturesPerShaderStage | 0, li: adapter.limits.maxInterStageShaderVariables | 0 });
+const gfxReport = (force) => (!force && performance.now() - gfxT < 1500) ? 0 : gfxSay('Textures: ' + (Shard.noBC ? 'BC decoded' : 'BC native') + ' | ASTC ' + (!device.features.has('texture-compression-astc') ? 'not offered by this GPU' : astcIdx ? astcStat.textures + ' of ' + Object.keys(astcIdx.t).length + ' pack textures in use, ' + astcStat.uploads + ' uploads, ' + astcStat.missing + ' missing' : 'no pack') + ' | GPU textures ' + (texBytesAlive / 1048576 | 0) + ' MB | skipped draws per frame ' + gfxSkip, force, { h: Array.from(frameHist), skip: gfxSkip, tex: texBytesAlive >> 20, astcN: astcStat.textures, pack: astcIdx ? 1 : 0, astc: device.features.has('texture-compression-astc') ? 1 : 0, bc: Shard.noBC ? 0 : 1, ls: adapter.limits.maxSampledTexturesPerShaderStage | 0, li: adapter.limits.maxInterStageShaderVariables | 0, idle: Math.round(idleTotal), t: Math.round(performance.now()), rd: astcStat.reads, wm: Math.round(astcStat.waitMs) });
 async function astcLoad() {
 	setInterval(() => { const f = presentCount - gfxSkipP; if (f > 0) gfxSkip = Math.round((skippedDraws - gfxSkipD) / f); gfxSkipD = skippedDraws; gfxSkipP = presentCount; gfxReport(true); }, 2000);
 	if (!device.features.has('texture-compression-astc')) { logLine('textures: this GPU has no ASTC support, decoding block-compressed textures'); gfxReport(true); return; }
@@ -115,7 +116,8 @@ async function astcPrefetch(id, mip, slice, x, y, w, h, bpr, dataOff) {
 	if (!o || !o.bc || o.astc !== undefined || o.pk !== undefined || o.desc.dimension === '3d' || o.bc === 'bc4' || o.bc === 'bc5' || o.bc === 'bc6h') return;
 	o.pk = texKey(o.bc, w, h, mip, slice, x, y, bpr, dataOff); o.pkNum = keyNum;
 	const e = astcIdx && astcIdx.t[o.pk]; if (!e) return;
-	try { o.astcRaw = new Uint8Array(await astcFiles[e.p].slice(e.o, e.o + e.l).arrayBuffer()); } catch (err) { logOnce('astcread', 'textures: pack read failed: ' + ((err && err.message) || err)); }
+	const t0 = performance.now();
+	try { o.astcRaw = new Uint8Array(await astcFiles[e.p].slice(e.o, e.o + e.l).arrayBuffer()); astcStat.reads++; astcStat.waitMs += performance.now() - t0; } catch (err) { logOnce('astcread', 'textures: pack read failed: ' + ((err && err.message) || err)); }
 }
 function astcFirst(o, mip, slice, x, y, w, h, bpr, size, dataOff) {
 	o.astc = null;
