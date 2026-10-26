@@ -159,6 +159,7 @@ S.wrapImports = (ctx, imports) => {
 			S.CUR = ctx;
 			if (ctx.rt && S.gpuBehind) return new Promise((r) => setTimeout(r, 2)).then(() => { S.CUR = ctx; return ORIGIN + performance.now(); });		// the GPU worker is more than a couple of frames behind: the render thread waits
 			const n = performance.now();
+			if (ctx.rpt && S.rptSlow && n - sliceStart >= SLICE) { S.stats.rptHolds = (S.stats.rptHolds || 0) + 1; ctx.spin = 0; return new Promise((r) => fastSleep(S.rptSlow, r)).then(() => { S.CUR = ctx; return ORIGIN + performance.now(); }); }
 			if (n - sliceStart >= SLICE) { S.stats.yields++; ctx.spin = 0; return yieldNow().then(() => { S.CUR = ctx; return ORIGIN + performance.now(); }); }
 			// a thread that does nothing but read the clock is busy-waiting (frame limiter, spin lock): on one shared core that only steals time from the others, so it sleeps a moment instead
 			if (++ctx.spin > SPIN_AT) { ctx.spin = 0; S.stats.spinParks++; return new Promise((r) => setTimeout(r, 1)).then(() => { S.CUR = ctx; return ORIGIN + performance.now(); }); }
@@ -196,7 +197,7 @@ S.attachMain = (inst) => {
 	for (const v in ROUTED) { const n = ROUTED[v]; self[v] = (...a) => S.CUR.e[n](...a); }
 };
 S.runCtors = () => { S.CUR = S.ctx0; return WebAssembly.promising(S.ctx0.raw.__wasm_call_ctors)(); };
-S.runMain = (argc, argv) => { S.CUR = S.ctx0; return WebAssembly.promising(S.ctx0.raw.__main_argc_argv)(argc, argv); };
+S.runMain = (argc, argv) => { S.CUR = S.ctx0; growMemViews(); for (let i = 0; i < Number(argc); i++) { const m = /^-rptslow=(\d+)/.exec(UTF8ToString(HEAP32[Number(argv) / 4 + 2 * i] >>> 0)); if (m) S.rptSlow = +m[1]; } return WebAssembly.promising(S.ctx0.raw.__main_argc_argv)(argc, argv); };
 S.mainThreadReady = (tb) => { S.ctx0.ptr = tb; S.threads.set(tb, S.ctx0); };
 
 // ---- pthreads as coroutines ----------------------------------------------------------------------------------------------------------------------------
@@ -248,7 +249,7 @@ S.pushStatus = () => {
 	postMessage({ status: [memLine + (S.audioRate !== undefined ? ', audio clock ' + S.audioRate + '/s' : ''), ioLine, profMain, profRender].concat(troubles).filter(Boolean).join('\n') });
 };
 S.noteLine = (line) => { if (line.startsWith('[wasm] frame profile, ')) { const body = line.slice(22), cut = body.indexOf(', last 30 s: '); (body.startsWith('main') ? (profMain = 'main thread: ' + body.slice(cut + 13, cut + 13 + 260)) : (profRender = 'render thread: ' + body.slice(cut + 13, cut + 13 + 200))); S.pushStatus(); } else if (line.startsWith('[wasm] mem:')) { memLine = line.slice(7, 200); S.pushStatus(); } else if (TROUBLE.test(line) && !NOISE.test(line)) trouble(line.slice(0, 150)); return S.noteName(line); };
-S.noteName = (line) => { const m = /engine thread \d+: (.*)/.exec(line); if (m && S.CUR) { S.CUR.name = m[1]; if (/mixer/i.test(m[1])) { S.CUR.mixer = true; } if (/RenderThread/.test(m[1])) S.CUR.rt = true; } };
+S.noteName = (line) => { const m = /engine thread \d+: (.*)/.exec(line); if (m && S.CUR) { S.CUR.name = m[1]; if (/mixer/i.test(m[1])) { S.CUR.mixer = true; } if (/RenderThread/.test(m[1])) S.CUR.rt = true; if (/ResourcePlacement/.test(m[1])) S.CUR.rpt = true; } };
 // who is the engine waiting for? classify every parked thread's futex address: inside the GPU command ring, inside the io request table, or elsewhere (engine-internal locks/semaphores)
 S.summary = () => {
 	const t = performance.now(); let run = 0, parked = 0, longest = 0, g = 0, io = 0, other = 0;
@@ -262,7 +263,7 @@ S.summary = () => {
 	let gp = '';
 	if (S.gpuRing) { growMemViews(); const w = S.gpuRing / 4; gp = ' | gpu ring head ' + (HEAP32[w] >>> 0) + ' tail ' + (HEAP32[w + 1] >>> 0) + ' state ' + HEAP32[w + 2] + ' executed ' + HEAP32[w + 3] + ' errors ' + HEAP32[w + 4]; }
 	if (S.gpuRing) { const OPN = { 7: 'present', 8: 'fence', 9: 'screenshot' }; gp += '\ngpu: ' + (S.gpuInfo || '?') + ' | in command ' + S.gpuOp + (OPN[S.gpuOp] ? ' (' + OPN[S.gpuOp] + ')' : '') + ' for ' + ((t - S.gpuOpT) / 1000).toFixed(0) + 's | presents ' + (S.gpuPresents || 0) + ', fences ' + (S.gpuFences || 0) + (S.gpuFenceMs !== undefined ? ' (last ' + Math.round(S.gpuFenceMs) + ' ms)' : '') + ' | textures ' + (S.gpuTexMB || 0) + ' MB' + (S.noBC ? ' (BC decoded: ' + ((S.bcStat && S.bcStat.uploads) || 0) + ' uploads, ' + ((S.bcStat && S.bcStat.copies) || 0) + ' copies)' : '') + ' | failed commands: ' + (S.gpuFaults || 0) + (S.gpuFirstFault ? ', first: ' + S.gpuFirstFault : '') + (S.gpuLoopError ? ' | GPU LOOP DIED: ' + S.gpuLoopError : ''); }
-	return 'threads: ' + parked + ' parked, ' + run + ' running, longest wait ' + (longest / 1000).toFixed(0) + 's, ' + S.stats.yields + ' yields | waiting on: gpu ' + g + ', io ' + io + ', other ' + other + gp;
+	return 'threads: ' + parked + ' parked, ' + run + ' running, longest wait ' + (longest / 1000).toFixed(0) + 's, ' + S.stats.yields + ' yields' + (S.rptSlow ? ', resource thread held ' + (S.stats.rptHolds || 0) + 'x' : '') + ' | waiting on: gpu ' + g + ', io ' + io + ', other ' + other + gp;
 };
 S.mailboxAwait = () => {};
 S.notifyMailbox = () => {};
