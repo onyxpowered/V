@@ -79,11 +79,12 @@ const ASTC_OF = { true: 'astc-4x4-unorm-srgb', false: 'astc-4x4-unorm' };
 let astcIdx = null, astcFiles = [], hvChan = null, keyNum = 0, hashW = null;
 const astcStat = { textures: 0, uploads: 0, missing: 0, bytes: 0, seen: 0, reads: 0, waitMs: 0 };
 const frameHist = new Uint32Array(256); let frameLast = 0;		// frame times in 1 ms bins (the last bin is 255 ms and over), for the benchmark page
-function frameNote() { const t = performance.now(); if (frameLast) { const d = t - frameLast; frameHist[d >= 255 ? 255 : d | 0]++; } frameLast = t; }
+const frameGaps = [];		// [when, how long in ms] of every gap of one second or more between two presents
+function frameNote() { const t = performance.now(); if (frameLast) { const d = t - frameLast; frameHist[d >= 255 ? 255 : d | 0]++; if (d >= 1000 && frameGaps.length < 40) frameGaps.push([Math.round(frameLast), Math.round(d)]); } frameLast = t; }
 let gfxChan = null, gfxText = '', gfxT = 0;
 const gfxSay = (t, force, g) => { const n = performance.now(); if (!force && n - gfxT < 1500) return; gfxT = n; gfxText = t; try { (gfxChan || (gfxChan = new BroadcastChannel('game-progress'))).postMessage({ gfx: t, g }); } catch (e) { /* no channel */ } };
 let gfxSkip = 0, gfxSkipD = 0, gfxSkipP = 0;
-const gfxReport = (force) => (!force && performance.now() - gfxT < 1500) ? 0 : gfxSay('Textures: ' + (Shard.noBC ? 'BC decoded' : 'BC native') + ' | ASTC ' + (!device.features.has('texture-compression-astc') ? 'not offered by this GPU' : astcIdx ? astcStat.textures + ' of ' + Object.keys(astcIdx.t).length + ' pack textures in use, ' + astcStat.uploads + ' uploads, ' + astcStat.missing + ' missing' : 'no pack') + ' | GPU textures ' + (texBytesAlive / 1048576 | 0) + ' MB | skipped draws per frame ' + gfxSkip, force, { h: Array.from(frameHist), skip: gfxSkip, tex: texBytesAlive >> 20, astcN: astcStat.textures, pack: astcIdx ? 1 : 0, astc: device.features.has('texture-compression-astc') ? 1 : 0, bc: Shard.noBC ? 0 : 1, ls: adapter.limits.maxSampledTexturesPerShaderStage | 0, li: adapter.limits.maxInterStageShaderVariables | 0, idle: Math.round(idleTotal), t: Math.round(performance.now()), rd: astcStat.reads, wm: Math.round(astcStat.waitMs) });
+const gfxReport = (force) => (!force && performance.now() - gfxT < 1500) ? 0 : gfxSay('Textures: ' + (Shard.noBC ? 'BC decoded' : 'BC native') + ' | ASTC ' + (!device.features.has('texture-compression-astc') ? 'not offered by this GPU' : astcIdx ? astcStat.textures + ' of ' + Object.keys(astcIdx.t).length + ' pack textures in use, ' + astcStat.uploads + ' uploads, ' + astcStat.missing + ' missing' : 'no pack') + ' | GPU textures ' + (texBytesAlive / 1048576 | 0) + ' MB | skipped draws per frame ' + gfxSkip, force, { h: Array.from(frameHist), skip: gfxSkip, tex: texBytesAlive >> 20, astcN: astcStat.textures, pack: astcIdx ? 1 : 0, astc: device.features.has('texture-compression-astc') ? 1 : 0, bc: Shard.noBC ? 0 : 1, ls: adapter.limits.maxSampledTexturesPerShaderStage | 0, li: adapter.limits.maxInterStageShaderVariables | 0, idle: Math.round(idleTotal), gaps: frameGaps.slice(), last: Math.round(frameLast), t: Math.round(performance.now()), rd: astcStat.reads, wm: Math.round(astcStat.waitMs) });
 async function astcLoad() {
 	setInterval(() => { const f = presentCount - gfxSkipP; if (f > 0) gfxSkip = Math.round((skippedDraws - gfxSkipD) / f); gfxSkipD = skippedDraws; gfxSkipP = presentCount; gfxReport(true); }, 2000);
 	if (!device.features.has('texture-compression-astc')) { logLine('textures: this GPU has no ASTC support, decoding block-compressed textures'); gfxReport(true); return; }
@@ -110,6 +111,33 @@ function texKey(kind, w, h, mip, slice, x, y, bpr, dataOff) {
 	keyNum = b >>> 0;
 	return kind + '-' + w + 'x' + h + '-' + (a >>> 0).toString(16) + '-' + (b >>> 0).toString(16);
 }
+// The pack is laid out in the order the textures were first needed, so the textures a scene wants are mostly neighbours: it is read in 2 MB chunks (the next one is started at once),
+// the last 24 chunks are kept, and a texture is a slice of a chunk. A big texture is read by itself.
+const PACK_CHUNK = 2 << 20, PACK_KEEP = 24, packChunks = new Map();
+let packTick = 0;
+function packChunk(p, c) {
+	const key = p * 8192 + c;
+	let entry = packChunks.get(key);
+	if (!entry) {
+		const start = c * PACK_CHUNK;
+		if (start >= astcFiles[p].size) return null;
+		entry = { used: 0, ready: astcFiles[p].slice(start, start + PACK_CHUNK).arrayBuffer().then((b) => { astcStat.reads++; return new Uint8Array(b); }) };
+		packChunks.set(key, entry);
+		if (packChunks.size > PACK_KEEP) { let oldest = null; for (const [k, v] of packChunks) if (!oldest || v.used < oldest[1].used) oldest = [k, v]; packChunks.delete(oldest[0]); }
+	}
+	entry.used = ++packTick;
+	return entry.ready;
+}
+async function packRead(p, off, len) {
+	if (len > PACK_CHUNK / 2) { astcStat.reads++; return new Uint8Array(await astcFiles[p].slice(off, off + len).arrayBuffer()); }
+	const first = Math.floor(off / PACK_CHUNK), last = Math.floor((off + len - 1) / PACK_CHUNK);
+	const parts = await Promise.all(Array.from({ length: last - first + 1 }, (_, i) => packChunk(p, first + i)));
+	packChunk(p, last + 1);		// read ahead
+	if (first === last) return parts[0].subarray(off - first * PACK_CHUNK, off - first * PACK_CHUNK + len);
+	const out = new Uint8Array(len); let at = 0;
+	for (let i = 0; i < parts.length; i++) { const from = i === 0 ? off - first * PACK_CHUNK : 0, take = Math.min(parts[i].length - from, len - at); out.set(parts[i].subarray(from, from + take), at); at += take; }
+	return out;
+}
 // the command loop awaits this before the first upload of a block-compressed texture: if the pack has the texture, its blocks are read now (a slice of the pack file), so the upload itself stays synchronous
 async function astcPrefetch(id, mip, slice, x, y, w, h, bpr, dataOff) {
 	const o = objs.get(id);
@@ -117,7 +145,7 @@ async function astcPrefetch(id, mip, slice, x, y, w, h, bpr, dataOff) {
 	o.pk = texKey(o.bc, w, h, mip, slice, x, y, bpr, dataOff); o.pkNum = keyNum;
 	const e = astcIdx && astcIdx.t[o.pk]; if (!e) return;
 	const t0 = performance.now();
-	try { o.astcRaw = new Uint8Array(await astcFiles[e.p].slice(e.o, e.o + e.l).arrayBuffer()); astcStat.reads++; astcStat.waitMs += performance.now() - t0; } catch (err) { logOnce('astcread', 'textures: pack read failed: ' + ((err && err.message) || err)); }
+	try { o.astcRaw = await packRead(e.p, e.o, e.l); astcStat.waitMs += performance.now() - t0; } catch (err) { logOnce('astcread', 'textures: pack read failed: ' + ((err && err.message) || err)); }
 }
 function astcFirst(o, mip, slice, x, y, w, h, bpr, size, dataOff) {
 	o.astc = null;

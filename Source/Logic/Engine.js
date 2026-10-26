@@ -326,6 +326,13 @@ function scheduleFlush() {
 // Streams bytes [start, end] of file f; onChunk(u8, positionInRange) receives the body as it arrives. `low`: speculative (boot set, read-ahead): the browser serves it after everything
 // else on the connection (fetch priority), so that a read the engine is blocked on is not queued behind megabytes of it (measured: engine reads waited up to 6.6 s behind 32 prefetch streams).
 async function fetchRange(f, start, end, onChunk, whole, low) {
+	const local = self.Shard && Shard.files && Shard.files.get('data/' + f.path);
+	if (local) {
+		const bytes = new Uint8Array(await local.slice(start, end + 1).arrayBuffer());
+		report(bytes.length); tally(f, bytes.length);
+		onChunk(bytes, 0);
+		return bytes.length;
+	}
 	netStat.started++; if (++netStat.active > netStat.maxActive) netStat.maxActive = netStat.active;
 	try { return await fetchRangeRaw(f, start, end, onChunk, whole, low); } finally { netStat.active--; }
 }
@@ -459,7 +466,10 @@ async function getMemBlock(id, block) {
 // Shard (local files, no store): a latency-tolerant reader. Small reads come from 64 KB blocks fetched in parallel; big reads are one request for exactly the bytes.
 // The heap is an unshared memory here, so its views must be refreshed after every await (a grow detaches them).
 let demand = 0;		// engine reads in flight: the prefetch below backs off while any is waiting
-async function readWithoutStore(id, off, len, dst) { demand++; try { return await readLocal(id, off, len, dst); } finally { demand--; } }
+async function readWithoutStore(id, off, len, dst) {
+	demand++; const t0 = performance.now();
+	try { return await readLocal(id, off, len, dst); } finally { demand--; const d = performance.now() - t0, c = Shard.io || (Shard.io = { n: 0, b: 0, ms: 0, max: 0 }); c.n++; c.b += len; c.ms += d; if (d > c.max) c.max = d; }
+}
 async function readLocal(id, off, len, dst) {
 	const f = files[id];
 	if (len >= 4 * MBS) {
