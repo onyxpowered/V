@@ -454,7 +454,7 @@ async function getMemBlock(id, block) {
 			let got = await fetchRange(f, block * MBS, block * MBS + data.length - 1, (chunk, at) => data.set(chunk, at));
 			if (got < data.length) { shrink(f, block * MBS + got); data = data.subarray(0, got); }
 			memCache.set(key, data); memBytes += data.length;
-			while (memBytes > 512 * 1048576) { const old = memCache.keys().next().value; memBytes -= memCache.get(old).length; memCache.delete(old); }
+			while (memBytes > 128 * 1048576) { const old = memCache.keys().next().value; memBytes -= memCache.get(old).length; memCache.delete(old); }
 			return data;
 		})();
 		inflight.set(key, p);

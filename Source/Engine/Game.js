@@ -24,7 +24,7 @@ const pump = () => { if (!pumpQueued) { pumpQueued = true; mc.port2.postMessage(
 // Resumptions run as microtasks; after BURST of them in a row the rest wait for a macrotask so timers, fetches and messages are never starved by coroutines waking each other.
 const BURST = 3000;
 function resume(w, code) {
-	if (w.t) clearTimeout(w.t);
+	if (w.t) { if (w.t.cancel) w.t.cancel(); else clearTimeout(w.t); }
 	const f = w.cb ? w.cb : () => w.res(code);
 	if (++burst < BURST) f(); else { S.stats.burstDeferred++; deferred.push(f); }
 	pump();
@@ -43,6 +43,24 @@ const YIELD_IMPORTS = new Set(['wasm_now_ms', 'emscripten_get_now', 'clock_time_
 const i32 = () => { growMemViews(); return HEAP32; };
 function remove(addr, w) { const l = W.get(addr); if (!l) return; const i = l.indexOf(w); if (i >= 0) l.splice(i, 1); if (!l.length) W.delete(addr); }
 // memory.atomic.wait32 semantics: 0 woken, 1 value differs, 2 timed out. timeout in ns, -1 = forever.
+// Timed waits of a few milliseconds (a thread sleeping 1 ms between polls) used to become a browser timer, which Chrome rounds up to 4 ms once timers nest, so a poll that asked for
+// about 1 ms came back after about 5. Short waits are kept in a list instead and checked on every turn of the message loop, which turns between and after the coroutines' slices.
+const FAST_SLEEP_MS = 2;
+let fastList = [], fastPosted = false;
+const fmc = new MessageChannel();
+fmc.port1.onmessage = () => {
+	fastPosted = false;
+	const now = performance.now(); let keep = [];
+	for (const e of fastList) { if (e.due <= now) e.fire(); else keep.push(e); }
+	fastList = keep;
+	if (fastList.length) { fastPosted = true; fmc.port2.postMessage(0); }
+};
+const fastSleep = (ms, fire) => {
+	const e = { due: performance.now() + ms, fire };
+	fastList.push(e);
+	if (!fastPosted) { fastPosted = true; fmc.port2.postMessage(0); }
+	return e;
+};
 function futexWait(addrB, expected, tmoB) {
 	const addr = Number(addrB);
 	S.stats.waits++;
@@ -56,7 +74,11 @@ function futexWait(addrB, expected, tmoB) {
 		const w = { res, cb: null, t: 0 };
 		let l = W.get(addr); if (!l) W.set(addr, l = []);
 		l.push(w);
-		if (ms >= 0) w.t = setTimeout(() => { S.stats.timeouts++; sliceStart = performance.now(); remove(addr, w); res(2); }, ms);
+		if (ms >= 0) {
+			const t0 = S.sleepNote ? performance.now() : 0;
+			const fire = () => { S.stats.timeouts++; sliceStart = performance.now(); if (t0) S.sleepNote(ms, sliceStart - t0, S.CUR); remove(addr, w); res(2); };
+			if (ms <= FAST_SLEEP_MS) { const e = fastSleep(ms, fire); w.t = { cancel: () => { e.fire = () => {}; e.due = 0; } }; } else w.t = setTimeout(fire, ms);
+		}
 	});
 }
 function futexWake(addrB, count) { return wakeNum(Number(addrB), count); }
